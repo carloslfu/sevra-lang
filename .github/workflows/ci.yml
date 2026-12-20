@@ -1,0 +1,57 @@
+name: Rust
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust tools
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy,rustfmt
+          rustup default stable
+      - name: Check core, CLI, SQLite and browser bindings
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+          cargo test --locked --workspace --all-targets --all-features
+          cargo test --locked --workspace --doc
+          cargo test --locked --no-default-features
+          RUSTDOCFLAGS="-D warnings" cargo doc --locked --all-features --no-deps
+      - name: Check examples, recovery and offline evaluation
+        run: |
+          cargo run --locked -- check examples/assistant.world
+          cargo run --locked -- demo stale-plan --offline --db "$RUNNER_TEMP/assistant.sqlite"
+          cargo run --locked -- eval --suite local --offline --seed 42 --jobs 2
+          cargo run --locked -- study --arm direct
+          cargo run --locked -- study --arm language
+          cargo run --locked --no-default-features --example embed
+      - name: Run the actual WebAssembly module
+        run: |
+          rustup target add wasm32-unknown-unknown
+          bundle=wasm-bindgen-0.2.126-x86_64-unknown-linux-musl
+          curl --fail --silent --show-error --location --retry 2 \
+            "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.126/$bundle.tar.gz" \
+            -o "$RUNNER_TEMP/bindgen.tgz"
+          echo "064948d58e2d6c0a745216477a639ba696216d6309aaa902939d1b865b1d869d  $RUNNER_TEMP/bindgen.tgz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/bindgen.tgz" -C "$RUNNER_TEMP" "$bundle/wasm-bindgen"
+          PATH="$RUNNER_TEMP/$bundle:$PATH" scripts/web.sh
+          node --experimental-default-type=module scripts/test-web.mjs
+  minimum-rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.89.0 --profile minimal
+      - run: cargo +1.89.0 test --locked --workspace --all-features --all-targets
