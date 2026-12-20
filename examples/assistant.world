@@ -1,0 +1,57 @@
+// Week of December 14, 2026 in New York (UTC-05:00).
+entity Person { name: Text, role: Text, availability: Calendar }
+entity Report { expected: Instant, received: Evidence<Instant>, version: Int }
+entity Commitment {
+    owner: PersonId, recipient: PersonId, input: ReportId,
+    deadline: Instant, effort: Duration
+}
+entity Meeting { start: Instant, needs: CommitmentId }
+
+let carlos = Person {
+    name: "Carlos", role: "Executive",
+    availability: calendar(
+        time("2026-12-17T09:00:00-05:00"), time("2026-12-17T12:00:00-05:00"),
+        time("2026-12-17T13:00:00-05:00"), time("2026-12-17T17:00:00-05:00"),
+        time("2026-12-18T09:00:00-05:00"), time("2026-12-18T17:00:00-05:00"),
+        time("2026-12-21T09:00:00-05:00"), time("2026-12-21T17:00:00-05:00")
+    )
+}
+let sarah = Person {
+    name: "Sarah", role: "CFO",
+    availability: calendar(time("2026-12-18T09:00:00-05:00"), time("2026-12-18T17:00:00-05:00"))
+}
+let revenue = Report {
+    expected: time("2026-12-17T10:00:00-05:00"), received: unknown, version: 0
+}
+let projections = Commitment {
+    owner: carlos, recipient: sarah, input: revenue,
+    deadline: time("2026-12-18T17:00:00-05:00"), effort: 2h
+}
+let investors = Meeting {
+    start: time("2026-12-21T09:30:00-05:00"), needs: projections
+}
+
+derive start = forecast(projections.input.received, projections.input.expected)
+derive finish = work_finish(start, projections.effort, projections.owner.availability)
+derive at_risk = finish > projections.deadline
+derive meeting_at_risk = investors.needs == projections and finish > investors.start
+derive ready = confirmed(projections.input.received) and projections.input.version > 0
+watch rising(at_risk) propose "Review Sarah's deadline"
+watch rising(meeting_at_risk) propose "Move the investor meeting or request an earlier report"
+
+artifact financials = "Financial projections from revenue v" + show(projections.input.version) when ready
+artifact presentation = "Investor slides / " + body(financials)
+artifact investor_email = "For " + projections.recipient.name + " / " + body(presentation)
+artifact agenda = "Agenda for " + show(investors.start)
+action deliver = send(mail, approved(investor_email))
+
+query Commitment as c where c.owner == carlos select c.id, c.recipient.name, c.deadline
+query finish
+query at_risk
+explain meeting_at_risk
+simulate {
+    set revenue.expected = time("2026-12-18T16:00:00-05:00")
+    query finish
+    query at_risk
+    query meeting_at_risk
+}

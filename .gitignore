@@ -1,0 +1,9 @@
+/target/
+/runs/
+/pkg/
+*.sqlite*
+*.db
+*.db-*
+.env*
+.DS_Store
+*.profraw

@@ -1,0 +1,49 @@
+[package]
+name = "sevra-lang"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+description = "A small, statically checked language and reactive world model for agents"
+license = "MIT"
+repository = "https://github.com/carloslfu/sevra-lang"
+homepage = "https://www.sevrahq.com"
+default-run = "sevra-lang"
+
+[lib]
+name = "sevra"
+crate-type = ["rlib", "cdylib"]
+
+[[bin]]
+name = "sevra-lang"
+path = "src/bin/sevra-lang.rs"
+required-features = ["cli"]
+
+[features]
+default = ["cli"]
+sqlite = ["dep:rusqlite"]
+cli = ["sqlite", "dep:clap", "dep:tempfile"]
+web = ["dep:wasm-bindgen"]
+
+[dependencies]
+chrono = { version = "0.4.44", default-features = false, features = ["std"] }
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+rusqlite = { version = "0.44", default-features = false, features = ["bundled"], optional = true }
+clap = { version = "4.6", features = ["derive"], optional = true }
+tempfile = { version = "3", optional = true }
+wasm-bindgen = { version = "=0.2.126", optional = true }
+
+[dev-dependencies]
+proptest = "1"
+tempfile = "3"
+
+[profile.web]
+inherits = "release"
+opt-level = "s"
+lto = true
+strip = true
+codegen-units = 1
+panic = "abort"
+
+[lints.rust]
+unsafe_code = "forbid"
