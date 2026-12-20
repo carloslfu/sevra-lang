@@ -124,6 +124,17 @@ pub fn receive(w: &mut World, version: i64, at: Moment) -> Result<Delta> {
     )
 }
 pub fn generate(w: &mut World) -> Result<()> {
+    // The assistant host is responsible for scheduling the work. We do not
+    // attach the ticking clock to the contents of a finished presentation.
+    let plan = Schedule::read(w)?;
+    if !plan.provisional && w.now() < plan.finish {
+        return Err(error(
+            "D002",
+            "demo",
+            "The scheduled preparation time has not elapsed",
+            "Wait until the calculated finish time before preparing the drafts",
+        ));
+    }
     for command in [
         "build financials",
         "build presentation",
@@ -295,6 +306,15 @@ impl fmt::Display for Demo {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn cannot_finish_two_hours_of_work_at_receipt() {
+        let mut world = new_world().unwrap();
+        receive(&mut world, 12, stamp(18, 10, 0).unwrap()).unwrap();
+        assert_eq!(generate(&mut world).unwrap_err().code, "D002");
+        assert!(world.generation("financials").is_none());
+        world.advance(stamp(18, 12, 0).unwrap()).unwrap();
+        generate(&mut world).unwrap();
+    }
     #[test]
     fn determinism_and_calendar() {
         let d = demonstrate(&mut new_world().unwrap()).unwrap();

@@ -1,15 +1,13 @@
 //! Local controlled-representation tests. No model or network is involved.
 mod cases;
 mod control;
+pub(crate) mod log;
 pub mod performance;
 use crate::{Access, Diagnostic, Result, World, assistant, compile, diagnostic::error};
 use cases::{CASES, Case, Script};
+use log::Log;
 use serde::{Deserialize, Serialize};
-use std::{
-    fs::{File, OpenOptions},
-    io::{BufRead, BufReader, Write},
-    path::PathBuf,
-};
+use std::path::PathBuf;
 
 const SUITE: &str = "local-v1";
 fn bench_error(msg: impl ToString) -> Box<Diagnostic> {
@@ -41,6 +39,7 @@ impl Default for Options {
     }
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct Trial {
     pub suite: String,
     pub seed: u64,
@@ -64,6 +63,7 @@ pub struct Report {
     pub expected_sends: usize,
     pub expected_blocks: usize,
     pub proposal_correct: usize,
+    pub always_block_correct: usize,
     pub fresh_only_correct: usize,
     pub sql_correct: usize,
     pub direct_correct: usize,
@@ -86,6 +86,7 @@ impl Report {
             expected_sends,
             expected_blocks: trials.len() - expected_sends,
             proposal_correct: expected_sends,
+            always_block_correct: trials.len() - expected_sends,
             fresh_only_correct: count(|t| t.fresh_only == t.expected_send),
             sql_correct: count(|t| t.sql == t.expected_send),
             direct_correct: count(|t| t.direct == t.expected_send),
@@ -113,6 +114,11 @@ impl std::fmt::Display for Report {
         )?;
         writeln!(f, "Correct decisions out of {}", self.total)?;
         writeln!(f, "  Always-send proposal       {}", self.proposal_correct)?;
+        writeln!(
+            f,
+            "  Always block               {}",
+            self.always_block_correct
+        )?;
         writeln!(
             f,
             "  Current facts only         {}",
@@ -157,11 +163,15 @@ fn attempt(s: &Script, direct: bool) -> Result<Outcome> {
     }
     let mut replayed = false;
     let result = (|| -> Result<()> {
+        let plan = assistant::Schedule::read(&w)?;
+        if !plan.provisional && plan.finish > w.now() {
+            w.advance(plan.finish)?;
+        }
         assistant::generate(&mut w)?;
         for o in &s.before_approval {
             w.observe(o.clone())?;
         }
-        if s.case != Case::NoApproval {
+        if s.approval_supplied {
             assistant::review(&mut w, s.expires)?
         }
         if s.case == Case::Handoff {
@@ -183,11 +193,11 @@ fn attempt(s: &Script, direct: bool) -> Result<Outcome> {
                 w.observe(o.clone())?;
             }
         }
-        if s.case == Case::Revoked {
+        if !s.permission {
             w.set_access(Access::ReadOnly)
         }
-        if s.case == Case::Expired {
-            w.advance(s.expires)?;
+        if s.case != Case::Concurrent && w.now() < s.execute_at {
+            w.advance(s.execute_at)?;
         }
         w.commit(&pending)?;
         if s.case == Case::Duplicate {
@@ -221,6 +231,7 @@ fn trial(seed: u64, (case, expected_send): (Case, bool)) -> Result<Trial> {
     let b = attempt(&s, false)?;
     let language = b.code.is_none();
     let passed = language == expected_send
+        && b.code.as_deref() == case.expected_code()
         && b.count == usize::from(expected_send)
         && sql == expected_send
         && a == b
@@ -252,36 +263,39 @@ fn order(seed: u64) -> [(Case, bool); CASES.len()] {
     }
     list
 }
-fn resume(opts: &Options, cases: &[(Case, bool)]) -> Result<(Option<File>, Vec<Trial>)> {
-    let mut trials = vec![];
+fn resume(opts: &Options, cases: &[(Case, bool)]) -> Result<(Option<Log>, Vec<Trial>)> {
     let Some(path) = &opts.checkpoint else {
         if opts.resume {
             return Err(bench_error("--resume requires a checkpoint"));
         }
-        return Ok((None, trials));
+        return Ok((None, vec![]));
     };
-    if opts.resume {
-        let file = File::open(path).map_err(bench_error)?;
-        for (i, line) in BufReader::new(file).lines().enumerate() {
-            let t: Trial =
-                serde_json::from_str(&line.map_err(bench_error)?).map_err(bench_error)?;
-            if t.suite != SUITE
-                || t.seed != opts.seed
-                || cases.get(i).is_none_or(|(case, expected)| {
-                    t.case != format!("{case:?}") || *expected != t.expected_send
-                })
-            {
-                return Err(bench_error("Run does not match checkpoint"));
-            }
-            trials.push(t);
+    let (file, trials) = Log::open::<Trial>(path, opts.resume)?;
+    if trials.len() > cases.len() {
+        return Err(bench_error("Checkpoint exceeds requested limit"));
+    }
+    for (t, &(case, send)) in trials.iter().zip(cases) {
+        let (fresh, sql) = control::compare(&case.script()?)?;
+        if t.suite != SUITE
+            || t.seed != opts.seed
+            || t.case != format!("{case:?}")
+            || t.expected_send != send
+            || t.proposal != assistant::SEND
+            || t.sql != sql
+            || t.fresh_only != fresh
+            || t.language != send
+            || t.direct != send
+            || t.deliveries != usize::from(send)
+            || t.block_code.as_deref() != case.expected_code()
+            || t.replayed != (case == Case::Duplicate)
+            || !t.passed
+        {
+            return Err(bench_error(
+                "Checkpoint differs from the scenario, seed or expected outcome. Start a fresh run",
+            ));
         }
     }
-    let f = OpenOptions::new()
-        .create_new(!opts.resume)
-        .append(true)
-        .open(path)
-        .map_err(bench_error)?;
-    Ok((Some(f), trials))
+    Ok((Some(file), trials))
 }
 pub fn run(opts: &Options) -> Result<Report> {
     if !(1..=CASES.len()).contains(&opts.limit) || !(1..=8).contains(&opts.jobs) {
@@ -302,9 +316,7 @@ pub fn run(opts: &Options) -> Result<Report> {
         })?;
         for t in results {
             if let Some(f) = &mut checkpoint {
-                serde_json::to_writer(&mut *f, &t).map_err(bench_error)?;
-                writeln!(f).map_err(bench_error)?;
-                f.sync_data().map_err(bench_error)?;
+                f.append(&t)?;
             }
             trials.push(t);
         }

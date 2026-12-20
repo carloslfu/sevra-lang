@@ -1,9 +1,6 @@
 //! A deliberately conventional, independent SQLite policy for the fixture.
 //! Its three dependencies are hand-maintained. No graph or Sevra queries.
-use super::{
-    bench_error,
-    cases::{Case, Script},
-};
+use super::{bench_error, cases::Script};
 use crate::{Observation, Result};
 use rusqlite::Connection;
 
@@ -45,8 +42,8 @@ fn manual_sql(s: &Script) -> rusqlite::Result<(bool, bool)> {
     for o in s.before_approval.iter().chain(&s.after_approval) {
         record(&db, o, s)?;
     }
-    let permission = s.case != Case::Revoked;
-    let approval = !matches!(s.case, Case::NoApproval | Case::Expired);
+    let permission = s.permission;
+    let approval = s.approval_supplied && s.execute_at < s.expires;
     let current: bool = db.query_row(
         "SELECT ? AND ? AND (SELECT ok FROM ready) AND (SELECT count(*) FROM basis)=3",
         (permission, approval),

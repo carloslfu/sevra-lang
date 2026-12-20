@@ -53,6 +53,9 @@ pub struct Script {
     pub case: Case,
     pub start: Moment,
     pub expires: Moment,
+    pub approval_supplied: bool,
+    pub permission: bool,
+    pub execute_at: Moment,
     pub initial: Vec<Observation>,
     pub before_approval: Vec<Observation>,
     pub after_approval: Vec<Observation>,
@@ -61,6 +64,26 @@ fn date(s: &str) -> Result<Moment> {
     Moment::parse(s)
 }
 impl Case {
+    pub fn expected_code(self) -> Option<&'static str> {
+        match self {
+            Unchanged | EarlierRevision | LateObservation | Irrelevant | ChangedForecast
+            | Duplicate => None,
+            Missing => Some("R010"),
+            Revoked => Some("R019"),
+            NoApproval | Expired => Some("R020"),
+            Concurrent => Some("R031"),
+            UpdatedBeforeApproval
+            | UpdatedAfterApproval
+            | Handoff
+            | Conflict
+            | Withdrawn
+            | RecipientChanged
+            | SameValue
+            | ChangedBack
+            | Batch => Some("R021"),
+        }
+    }
+
     pub fn script(self) -> Result<Script> {
         let start = date(assistant::INITIAL)?;
         let arrives = date("2026-12-18T10:00:00-05:00")?;
@@ -71,6 +94,9 @@ impl Case {
             case: self,
             start,
             expires,
+            approval_supplied: self != NoApproval,
+            permission: self != Revoked,
+            execute_at: if self == Expired { expires } else { later },
             initial: vec![],
             before_approval: vec![],
             after_approval: vec![],

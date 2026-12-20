@@ -42,3 +42,34 @@ fn benchmark_enforces_limits() {
     );
     assert!(sevra::evaluation::performance::run(0).is_err());
 }
+#[test]
+fn checkpoints_reject_torn_corrupt_or_concurrent_runs_without_appending() {
+    use std::fs;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("out.jsonl");
+    let mut opts = Options {
+        limit: 2,
+        checkpoint: Some(path.clone()),
+        ..Options::default()
+    };
+    run(&opts).unwrap();
+    let valid = fs::read_to_string(&path).unwrap();
+    opts.resume = true;
+    opts.limit = 20;
+    let locked = fs::File::options().write(true).open(&path).unwrap();
+    locked.try_lock().unwrap();
+    assert!(run(&opts).is_err());
+    drop(locked);
+    for changed in [
+        valid.trim_end().to_owned(),
+        format!("{valid}{{\"foo\":"),
+        valid.replace("\"passed\":true", "\"passed\":false"),
+        valid.replace("commit deliver", "commit impostor"),
+        valid.replace("\"deliveries\":", "\"deliveries\":99"),
+    ] {
+        assert_ne!(changed, valid);
+        fs::write(&path, &changed).unwrap();
+        assert!(run(&opts).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), changed);
+    }
+}
