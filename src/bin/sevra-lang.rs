@@ -22,6 +22,28 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Command {
+    /// Time compilation, queries, propagation, simulation and SQLite recovery.
+    Bench {
+        #[arg(long, default_value_t = 100)]
+        iterations: usize,
+    },
+    /// Run the local, deterministic action-validity benchmark.
+    Eval {
+        #[arg(long,default_value="local",value_parser=["local"])]
+        suite: String,
+        #[arg(long)]
+        offline: bool,
+        #[arg(long, default_value_t = 42)]
+        seed: u64,
+        #[arg(long, default_value_t = 20)]
+        limit: usize,
+        #[arg(long, default_value_t = 1)]
+        jobs: usize,
+        #[arg(long)]
+        checkpoint: Option<PathBuf>,
+        #[arg(long)]
+        resume: bool,
+    },
     /// Check every declaration and command, without executing them.
     Check {
         file: PathBuf,
@@ -92,6 +114,33 @@ fn print_json(value: &impl serde::Serialize) -> CliResult<()> {
 
 fn run(args: Cli) -> CliResult<()> {
     match args.command {
+        Command::Bench { iterations } => {
+            print_json(&sevra::evaluation::performance::run(iterations)?)?
+        }
+        Command::Eval {
+            seed,
+            limit,
+            jobs,
+            checkpoint,
+            resume,
+            ..
+        } => {
+            let report = sevra::evaluation::run(&sevra::evaluation::Options {
+                seed,
+                limit,
+                jobs,
+                checkpoint,
+                resume,
+            })?;
+            if args.json {
+                print_json(&report)?
+            } else {
+                println!("{report}")
+            }
+            if report.passed != report.total {
+                return Err("Local checks failed".into());
+            }
+        }
         Command::Check { file, mock_mail } => {
             let access = if mock_mail {
                 Access::MockMail

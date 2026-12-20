@@ -8,3 +8,5 @@ pub use value::{Moment, Value};
 mod engine;
 pub use engine::*;
 pub mod assistant;
+#[cfg(feature = "cli")]
+pub mod evaluation;

@@ -121,6 +121,15 @@ impl World {
             program: self.program.clone(),
         })
     }
+    /// Select a prechecked host-defined action without parsing a snippet.
+    pub fn action(&self, name: &str) -> Result<Request> {
+        self.require_mail()?;
+        let target = self.state.scope.actions.get(name).ok_or_else(bad_request)?;
+        Ok(Request {
+            commands: vec![Instruction::Send(target.clone())],
+            program: self.program.clone(),
+        })
+    }
     fn bound(&self, p: &Arc<Program>) -> Result<()> {
         if Arc::ptr_eq(&self.program, p) {
             Ok(())
