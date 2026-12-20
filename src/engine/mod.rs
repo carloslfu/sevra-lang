@@ -158,7 +158,7 @@ struct State {
     membership: Reads,
     cells: Map<Arc<Cell>>,
     // Keys are actual properties, derived names, the clock or collection names.
-    reverse: Map<Arc<BTreeSet<usize>>>,
+    reverse: Arc<Map<Arc<BTreeSet<usize>>>>,
     edges: usize,
     approvals: Map<Approval>,
     outbox: Map<Arc<Delivery>>,

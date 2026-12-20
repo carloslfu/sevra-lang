@@ -20,7 +20,7 @@ impl State {
             membership: Map::new(),
             facts: Map::new(),
             cells: Map::new(),
-            reverse: Map::new(),
+            reverse: Arc::default(),
             edges: 0,
             approvals: Map::new(),
             outbox: Map::new(),
@@ -73,13 +73,24 @@ impl State {
         }
     }
     fn store_cell(&mut self, index: usize, name: &str, reading: Reading) -> Result<()> {
-        if let Some(old) = self.cells.get(name) {
+        // Version changes alone do not alter the reverse index. Share it
+        // across snapshots until a branch changes the set of actual reads.
+        if let Some(old) = self.cells.get_mut(name) {
+            if old.reading.inputs.keys().eq(reading.inputs.keys()) {
+                *old = Arc::new(Cell {
+                    reading,
+                    version: self.revision,
+                    stale: None,
+                });
+                return Ok(());
+            }
+            let reverse = Arc::make_mut(&mut self.reverse);
             self.edges -= old.reading.inputs.len();
             for input in old.reading.inputs.keys() {
-                if let Some(children) = self.reverse.get_mut(input) {
+                if let Some(children) = reverse.get_mut(input) {
                     Arc::make_mut(children).remove(&index);
                     if children.is_empty() {
-                        self.reverse.remove(input);
+                        reverse.remove(input);
                     }
                 }
             }
@@ -89,7 +100,12 @@ impl State {
             return Err(limit());
         }
         for input in reading.inputs.keys() {
-            Arc::make_mut(self.reverse.entry(input.clone()).or_default()).insert(index);
+            Arc::make_mut(
+                Arc::make_mut(&mut self.reverse)
+                    .entry(input.clone())
+                    .or_default(),
+            )
+            .insert(index);
         }
         self.cells.insert(
             name.into(),
@@ -102,8 +118,9 @@ impl State {
         Ok(())
     }
 
-    fn schedule(&self, name: &str, cause: &Cause, pending: &mut BTreeMap<usize, Cause>) {
+    fn schedule(&self, name: &str, cause: Cause, pending: &mut BTreeMap<usize, Arc<Cause>>) {
         if let Some(next) = self.reverse.get(name) {
+            let cause = Arc::new(cause);
             for &idx in next.iter() {
                 pending.entry(idx).or_insert_with(|| cause.clone());
             }
@@ -120,14 +137,15 @@ impl State {
         let mut delta = Delta::at(self.revision);
         let mut pending = BTreeMap::new();
         for (name, cause) in roots {
-            self.schedule(&name, &cause, &mut pending);
+            self.schedule(&name, cause, &mut pending);
             delta.changed.push(name);
         }
-        while let Some((index, mut cause)) = pending.pop_first() {
+        while let Some((index, cause)) = pending.pop_first() {
             let r = &p.rules[index];
             let name = &r.name;
-            cause.path.push(name.clone());
             if r.artifact {
+                let mut cause = Arc::unwrap_or_clone(cause);
+                cause.path.push(name.clone());
                 let Some(existing) = self.cells.get_mut(name) else {
                     continue;
                 };
@@ -143,6 +161,7 @@ impl State {
                     approval_cause.path.push(key.clone());
                     delta.invalidated.insert(key, approval_cause);
                 }
+                self.schedule(name, cause, &mut pending);
             } else {
                 let reading = self.read(&r.expression, None, budget)?;
                 if reading.result == Ok(Value::Bool(true))
@@ -156,8 +175,12 @@ impl State {
                 }
                 self.store_cell(index, name, reading)?;
                 delta.recomputed.push(name.clone());
+                if self.reverse.contains_key(name) {
+                    let mut cause = Arc::unwrap_or_clone(cause);
+                    cause.path.push(name.clone());
+                    self.schedule(name, cause, &mut pending);
+                }
             }
-            self.schedule(name, &cause, &mut pending);
         }
         Ok(delta)
     }
