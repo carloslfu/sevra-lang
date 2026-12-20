@@ -53,6 +53,8 @@ pub struct Fact {
     pub effective: Moment,
     pub observed: Moment,
     pub source: String,
+    /// Set only inside a simulation that copied a forecast into a field.
+    pub provisional: bool,
     pub value: Value,
 }
 
@@ -115,6 +117,8 @@ pub enum Output {
     },
     Simulation {
         base: u64,
+        /// Reads of each right hand side, in the original snapshot.
+        assumptions: Map<Reading>,
         changes: Delta,
         outputs: Vec<Output>,
     },
@@ -148,6 +152,12 @@ struct Cell {
     stale: Option<Cause>,
 }
 
+#[derive(Clone, Default)]
+struct Collection {
+    version: u64,
+    rows: Arc<BTreeSet<String>>,
+}
+
 #[derive(Clone)]
 struct State {
     revision: u64,
@@ -155,7 +165,7 @@ struct State {
     clock_revision: u64,
     scope: Arc<Scope>,
     facts: Map<Arc<Fact>>,
-    membership: Reads,
+    membership: Map<Collection>,
     cells: Map<Arc<Cell>>,
     // Keys are actual properties, derived names, the clock or collection names.
     reverse: Arc<Map<Arc<BTreeSet<usize>>>>,

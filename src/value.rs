@@ -19,7 +19,15 @@ impl Moment {
             )
         };
         let date = DateTime::parse_from_rfc3339(raw).map_err(|_| invalid())?;
-        if date.second() != 0 || date.nanosecond() != 0 {
+        // Chrono truncates fractional precision past the ninth digit. Reject
+        // even a sub-nanosecond remainder instead of rounding it to a minute.
+        let remainder = raw.split_once('.').is_some_and(|(_, suffix)| {
+            suffix
+                .bytes()
+                .take_while(u8::is_ascii_digit)
+                .any(|b| b != b'0')
+        });
+        if date.second() != 0 || date.nanosecond() != 0 || remainder {
             return Err(invalid());
         }
         Ok(Self(date))

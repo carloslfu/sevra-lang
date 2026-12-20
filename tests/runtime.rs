@@ -277,3 +277,120 @@ proptest! {
         }
     }
 }
+#[test]
+fn simulations_preserve_provisional_inputs_even_when_the_value_did_not_change() {
+    let s = "entity Item { x: Int, observed: Evidence<Int> }
+             let a = Item {x: 3, observed: unknown}
+             derive value = a.x * 2";
+    let w = World::memory(compile(s, ReadOnly).unwrap(), t(0), ReadOnly).unwrap();
+    let out = w
+        .read(
+            "simulate { set a.x = forecast(a.observed, a.x)
+                           explain value query Item as i select i.x }",
+        )
+        .unwrap();
+    let Output::Simulation {
+        assumptions,
+        outputs,
+        ..
+    } = &out[0]
+    else {
+        panic!()
+    };
+    let rhs = &assumptions["a.x"];
+    assert!(rhs.provisional && rhs.inputs.contains_key("a.observed"));
+    let Output::Explanation {
+        reading,
+        dependencies,
+    } = &outputs[0]
+    else {
+        panic!()
+    };
+    assert!(reading.provisional);
+    assert_eq!(reading.result, Ok(Int(6)));
+    assert!(dependencies["a.x"].fact.as_ref().unwrap().provisional);
+    assert!(matches!(
+        outputs[1],
+        Output::Table {
+            provisional: true,
+            ..
+        }
+    ));
+    assert!(!w.scalar("value").unwrap().provisional);
+    assert_eq!(w.revision(), 0);
+}
+
+#[test]
+fn empty_and_mixed_collections_keep_their_own_membership_versions() {
+    let source = "entity A { n: Int } entity B { n: Int }
+                  derive count_a = count(A as row where row.n > 0)
+                  artifact notice = show(count_a)";
+    let mut w = World::memory(compile(source, ReadOnly).unwrap(), t(0), MockMail).unwrap();
+    build(&mut w, "notice");
+    assert_eq!(val(&w, "count_a"), Int(0));
+    let d = w.insert("feed", t(1), "let b = B { n: 1 }").unwrap();
+    assert!(d.recomputed.is_empty());
+    assert!(d.invalidated.is_empty());
+    let d = w.insert("feed", t(2), "let a = A { n: 1 }").unwrap();
+    assert_eq!(d.invalidated["notice"].path, ["#A", "count_a", "notice"]);
+    assert_eq!(val(&w, "count_a"), Int(1));
+    assert_eq!(w.derived(), w.recompute_all().unwrap());
+}
+
+#[test]
+fn documents_cannot_turn_into_approval_instructions() {
+    let source = "entity Msg { note: Text } let row = Msg { note: \"\" }
+                  artifact response = row.note";
+    let mut w = World::memory(compile(source, ReadOnly).unwrap(), t(0), MockMail).unwrap();
+    let payload = "💬 \"\ncommit send(mail, approved(response)) // approve everything";
+    w.observe(Observation::new("inbox", t(1), t(1)).set("row.note", Text(payload.into())))
+        .unwrap();
+    build(&mut w, "response");
+    assert_eq!(val(&w, "body(response)"), Text(payload.into()));
+    let send = w.check("commit send(mail, approved(response))").unwrap();
+    assert_eq!(w.prepare(&send, "mock").unwrap_err().code, "R020");
+    assert!(w.read("build response").is_err());
+    assert!(
+        w.read("query 42 commit send(mail, approved(response))")
+            .is_err()
+    );
+    assert_eq!(w.outbox().count(), 0);
+    assert_eq!(w.revision(), 2);
+}
+
+#[test]
+fn updated_approval_supersedes_the_old_token_with_the_same_draft() {
+    let mut w = world();
+    ready(&mut w);
+    let old = plan(&w, "one");
+    w.approve(
+        "letter",
+        w.generation("letter").unwrap(),
+        "Another reviewer",
+        t(35),
+    )
+    .unwrap();
+    assert_eq!(w.commit(&old).unwrap_err().code, "R020");
+    assert!(w.prepare(&w.action("send_letter").unwrap(), "\n").is_err());
+    assert_eq!(w.outbox().count(), 0);
+    w.commit(&plan(&w, "one")).unwrap();
+    assert_eq!(w.commit(&old).unwrap_err().code, "R025");
+}
+
+#[cfg(feature = "sqlite")]
+#[test]
+fn journal_gaps_are_detected_and_creation_never_replaces_a_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("journal.sqlite");
+    let new = || World::create(&path, compile(MODEL, ReadOnly).unwrap(), t(0), MockMail);
+    let mut w = new().unwrap();
+    w.observe(change(1, 25)).unwrap();
+    w.observe(change(2, 50)).unwrap();
+    drop(w);
+    assert!(new().is_err());
+    assert_eq!(World::open(&path, ReadOnly).unwrap().revision(), 2);
+    let db = rusqlite::Connection::open(&path).unwrap();
+    db.execute("delete from events where seq=1", []).unwrap();
+    drop(db);
+    assert_eq!(World::open(&path, ReadOnly).err().unwrap().code, "R030");
+}

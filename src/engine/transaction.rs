@@ -93,6 +93,7 @@ impl State {
             effective: o.effective,
             observed: o.observed,
             source: o.source.clone(),
+            provisional: false,
             value,
         })
     }
@@ -125,17 +126,19 @@ impl State {
         p: &Program,
         edits: &[(String, Expr)],
         b: &mut Budget,
-    ) -> Result<Delta> {
-        let mut changes = Map::new();
+    ) -> Result<(Delta, Map<Reading>)> {
+        let mut assumptions = Map::new();
         for (key, expr) in edits {
-            let value = self.read(expr, None, b)?.result.map_err(invalid)?;
-            changes.insert(key.clone(), value);
+            let reading = self.read(expr, None, b)?;
+            b.reserve_output(&reading)?;
+            assumptions.insert(key.clone(), reading);
         }
         self.revision += 1;
         let mut roots = Map::new();
-        for (key, value) in changes {
-            let existing = self.facts.get(&key).ok_or_else(bad_request)?;
-            if existing.value == value {
+        for (key, reading) in &assumptions {
+            let value = reading.result.as_ref().map_err(|e| invalid(e.as_str()))?;
+            let existing = self.facts.get(key).ok_or_else(bad_request)?;
+            if &existing.value == value && existing.provisional == reading.provisional {
                 continue;
             }
             let next = Fact {
@@ -143,15 +146,16 @@ impl State {
                 effective: self.now,
                 observed: self.now,
                 source: "simulation".into(),
-                value,
+                provisional: reading.provisional,
+                value: value.clone(),
             };
             roots.insert(
                 key.clone(),
-                Cause::root(&key, existing.revision, self.revision),
+                Cause::root(key, existing.revision, self.revision),
             );
-            self.facts.insert(key, Arc::new(next));
+            self.facts.insert(key.clone(), Arc::new(next));
         }
-        self.propagate(p, roots, b)
+        Ok((self.propagate(p, roots, b)?, assumptions))
     }
 
     fn validate_draft(&self, name: &str, generation: u64) -> Result<&str> {

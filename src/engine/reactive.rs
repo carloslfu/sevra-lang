@@ -36,13 +36,16 @@ impl State {
         Ok(s)
     }
     pub(super) fn install(&mut self, row: &Record, source: &str) {
-        self.membership.insert(row.kind.clone(), self.revision);
+        let collection = self.membership.entry(row.kind.clone()).or_default();
+        collection.version = self.revision;
+        Arc::make_mut(&mut collection.rows).insert(row.name.clone());
         for (field, value) in &row.fields {
             let fact = Fact {
                 revision: self.revision,
                 effective: self.now,
                 observed: self.now,
                 source: source.into(),
+                provisional: false,
                 value: value.clone(),
             };
             self.facts
@@ -65,7 +68,7 @@ impl State {
         if name == "$now" {
             self.clock_revision
         } else if let Some(kind) = name.strip_prefix('#') {
-            self.membership.get(kind).copied().unwrap_or_default()
+            self.membership.get(kind).map_or(0, |c| c.version)
         } else if let Some(fact) = self.facts.get(name) {
             fact.revision
         } else {

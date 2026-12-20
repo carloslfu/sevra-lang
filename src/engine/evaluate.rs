@@ -36,6 +36,24 @@ impl Budget {
         self.bytes = self.bytes.checked_sub(bytes).ok_or_else(limit)?;
         Ok(())
     }
+    pub(super) fn reserve_output(&mut self, value: &impl Serialize) -> Result<()> {
+        self.charge(size(value)?)
+    }
+    // A loop repeatedly copying a large text value or scanning calendar
+    // windows should not cost the same as a loop comparing two integers.
+    fn payload(&mut self, value: &Value) -> std::result::Result<(), String> {
+        let units = match value {
+            Value::Text(text) => text.len() / 128,
+            Value::Calendar(slots) => slots.len(),
+            Value::Confirmed(inner) => return self.payload(inner),
+            _ => 0,
+        };
+        self.steps = self.steps.saturating_sub(units);
+        if self.steps == 0 {
+            return Err("Step limit exceeded".into());
+        }
+        Ok(())
+    }
 }
 
 struct Eval<'w, 'b> {
@@ -63,11 +81,21 @@ impl<'w, 'b> Eval<'w, 'b> {
     fn collection(&mut self, kind: &str) {
         self.inputs.insert(
             format!("#{kind}"),
-            self.world.membership.get(kind).copied().unwrap_or(0),
+            self.world.membership.get(kind).map_or(0, |c| c.version),
         );
     }
     fn expr(&mut self, expr: &Expr, local: Option<&str>) -> Answer {
         self.budget.tick()?;
+        let value = self.evaluate(expr, local)?;
+        self.budget.payload(&value)?;
+        Ok(value)
+    }
+    fn required(&mut self, expr: &Expr, id: &str) -> Result<Value> {
+        let value = self.expr(expr, Some(id));
+        self.budget.check()?;
+        value.map_err(invalid)
+    }
+    fn evaluate(&mut self, expr: &Expr, local: Option<&str>) -> Answer {
         match &expr.op {
             Op::Local => Ok(Value::Id(local.ok_or("Missing row binding")?.to_owned())),
             Op::Literal(v) => Ok(v.clone()),
@@ -93,6 +121,7 @@ impl<'w, 'b> Eval<'w, 'b> {
                     .get(&key)
                     .ok_or_else(|| format!("Missing field {key}"))?;
                 self.inputs.insert(key.clone(), fact.revision);
+                self.provisional |= fact.provisional;
                 match &fact.value {
                     Value::Unknown | Value::Disputed if !matches!(expr.ty, Type::Evidence(_)) => {
                         Err(format!("{key} is {}", fact.value))
@@ -146,11 +175,11 @@ impl<'w, 'b> Eval<'w, 'b> {
 }
 
 impl State {
-    fn members<'s>(&'s self, kind: &'s str) -> impl Iterator<Item = &'s str> + 's {
-        self.scope
-            .entities
-            .iter()
-            .filter(move |id| matches!(&self.scope.symbols[*id],Type::Id(t) if t==kind))
+    fn members(&self, kind: &str) -> impl Iterator<Item = &str> {
+        self.membership
+            .get(kind)
+            .into_iter()
+            .flat_map(|members| members.rows.iter())
             .map(String::as_str)
     }
     pub(super) fn read(
@@ -231,7 +260,7 @@ impl State {
                     let mut rows = vec![];
                     for id in self.members(kind) {
                         if let Some(cond) = filter
-                            && eval.expr(cond, Some(id)).map_err(invalid)? != Value::Bool(true)
+                            && eval.required(cond, id)? != Value::Bool(true)
                         {
                             continue;
                         }
@@ -240,7 +269,7 @@ impl State {
                         }
                         let row = fields
                             .iter()
-                            .map(|f| eval.expr(f, Some(id)).map_err(invalid))
+                            .map(|f| eval.required(f, id))
                             .collect::<Result<Vec<_>>>()?;
                         eval.budget.charge(size(&row)?)?;
                         rows.push(row);
@@ -253,10 +282,11 @@ impl State {
                 }
                 Instruction::Simulate { edits, queries } => {
                     let mut branch = self.clone();
-                    let changes = branch.simulate(p, edits, b)?;
+                    let (changes, assumptions) = branch.simulate(p, edits, b)?;
                     let outputs = branch.outputs(p, queries, b)?;
                     Output::Simulation {
                         base: self.revision,
+                        assumptions,
                         changes,
                         outputs,
                     }

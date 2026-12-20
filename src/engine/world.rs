@@ -214,6 +214,7 @@ impl World {
                             effective: *at,
                             observed: *at,
                             source: source.clone(),
+                            provisional: false,
                             value: v.clone(),
                         });
                     }
@@ -283,6 +284,7 @@ impl World {
         let [Instruction::Send(draft)] = request.commands.as_slice() else {
             return Err(bad_request());
         };
+        transaction::label(key)?;
         let grant = self.state.approvals.get(draft).ok_or_else(no_approval)?;
         Ok(Prepared {
             program: self.program.clone(),
