@@ -394,3 +394,39 @@ fn journal_gaps_are_detected_and_creation_never_replaces_a_file() {
     drop(db);
     assert_eq!(World::open(&path, ReadOnly).err().unwrap().code, "R030");
 }
+#[test]
+fn direct_inspection_shares_semantics_and_accepts_only_data() {
+    use std::collections::BTreeMap;
+    let mut w = world();
+    let catalog = w.catalog();
+    assert_eq!(catalog.entities["a"], "ItemId");
+    assert_eq!(catalog.schemas["Item"]["arrival"], "Evidence<Instant>");
+    assert_eq!(catalog.derivations["due"], "Int");
+    let fields = ["due".into(), "both".into()];
+    let r = w
+        .inspect(&fields, &BTreeMap::from([("a.cost".into(), Int(31))]))
+        .unwrap();
+    assert_eq!(
+        w.execute(&r).unwrap(),
+        w.read("simulate {set a.cost = 31 query due query both}")
+            .unwrap()
+    );
+    assert!(
+        w.inspect(&["due commit send_letter".into()], &BTreeMap::new())
+            .is_err()
+    );
+    for (k, v) in [
+        ("a.arrival", Instant(t(1))),
+        ("a.cost", Bool(true)),
+        ("chosen.cost", Int(42)),
+        ("a.note", Int(1)),
+    ] {
+        assert!(
+            w.inspect(&fields, &BTreeMap::from([(k.into(), v)]))
+                .is_err()
+        );
+    }
+    assert!(w.build(&r).is_err());
+    assert!(w.prepare(&r, "key").is_err());
+    assert_eq!(w.revision(), 0);
+}

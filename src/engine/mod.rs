@@ -20,6 +20,17 @@ pub type Reads = BTreeMap<String, u64>;
 type Map<T> = BTreeMap<String, T>;
 type Answer = std::result::Result<Value, String>;
 
+/// Readable names and types, without the values, host grants, or audit log.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct Catalog {
+    pub revision: u64,
+    pub now: Moment,
+    pub schemas: Map<Map<String>>,
+    pub entities: Map<String>,
+    pub derivations: Map<String>,
+    pub artifacts: Vec<String>,
+}
+
 /// A host supplies the source and times. All updates in a batch share a revision.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Observation {

@@ -89,6 +89,42 @@ impl World {
     pub fn source(&self) -> &str {
         self.program.source()
     }
+    pub fn catalog(&self) -> Catalog {
+        let s = &self.state.scope;
+        let types = |k: &String| (k.clone(), s.symbols[k].to_string());
+        Catalog {
+            revision: self.revision(),
+            now: self.now(),
+            schemas: s
+                .schemas
+                .iter()
+                .map(|(name, fields)| {
+                    (
+                        name.clone(),
+                        fields
+                            .iter()
+                            .map(|(key, ty)| (key.clone(), ty.to_string()))
+                            .collect(),
+                    )
+                })
+                .collect(),
+            entities: s.entities.iter().map(types).collect(),
+            derivations: self
+                .program
+                .rules
+                .iter()
+                .filter(|r| !r.artifact)
+                .map(|r| types(&r.name))
+                .collect(),
+            artifacts: self
+                .program
+                .rules
+                .iter()
+                .filter(|r| r.artifact)
+                .map(|r| r.name.clone())
+                .collect(),
+        }
+    }
     pub fn fact(&self, key: &str) -> Option<&Fact> {
         self.state.facts.get(key).map(AsRef::as_ref)
     }
@@ -118,6 +154,15 @@ impl World {
     pub fn check(&self, source: &str) -> Result<Request> {
         Ok(Request {
             commands: check_requests(&self.state.scope, source, self.access)?,
+            program: self.program.clone(),
+        })
+    }
+    /// Direct structured alternative to a source request. Select existing
+    /// derivations and optionally change scalar inputs in an isolated branch.
+    /// All names and values are data. Nothing is interpolated into source.
+    pub fn inspect(&self, fields: &[String], changes: &BTreeMap<String, Value>) -> Result<Request> {
+        Ok(Request {
+            commands: self.state.scope.inspect(fields, changes)?,
             program: self.program.clone(),
         })
     }

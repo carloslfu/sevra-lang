@@ -638,3 +638,77 @@ impl Scope {
         Ok(out)
     }
 }
+impl Scope {
+    /// A small typed entry point for agents without language generation.
+    pub(crate) fn inspect(
+        &self,
+        fields: &[String],
+        changes: &BTreeMap<String, Value>,
+    ) -> Result<Vec<Instruction>> {
+        if fields.is_empty() || fields.len() > 32 || changes.len() > 32 {
+            return Err(limit());
+        }
+        let invalid = |name: &str| {
+            error(
+                "E006",
+                "type_check",
+                format!(
+                    "Invalid structured field {}",
+                    name.chars().take(96).collect::<String>()
+                ),
+                "Query a named derivation and edit only a concrete scalar property",
+            )
+        };
+        let at = Location { line: 1, column: 1 };
+        let mut queries = vec![];
+        for name in fields {
+            let ty = self
+                .symbols
+                .get(name)
+                .filter(|ty| **ty != Type::Draft && !self.entities.contains(name))
+                .ok_or_else(|| invalid(name))?;
+            queries.push(Instruction::Query(Expr {
+                at,
+                ty: ty.clone(),
+                op: Op::Read(name.clone()),
+            }));
+        }
+        if changes.is_empty() {
+            return Ok(queries);
+        }
+        let mut edits = vec![];
+        for (key, value) in changes {
+            let (entity, field) = key.split_once('.').ok_or_else(|| invalid(key))?;
+            let Some(Type::Id(kind)) = self.symbols.get(entity) else {
+                return Err(invalid(key));
+            };
+            let ty = self.field(kind, field).ok_or_else(|| invalid(key))?;
+            if !self.entities.contains(entity)
+                || !value.valid()
+                || value.scalar_type().as_ref() != Some(ty)
+            {
+                return Err(error(
+                    "E010",
+                    "type_check",
+                    "Invalid simulated value",
+                    "Use a literal matching the host schema, excluding evidence and references",
+                )
+                .types(
+                    ty,
+                    value
+                        .scalar_type()
+                        .map_or_else(|| "non-scalar".into(), |t| t.to_string()),
+                ));
+            }
+            edits.push((
+                key.clone(),
+                Expr {
+                    at,
+                    ty: ty.clone(),
+                    op: Op::Literal(value.clone()),
+                },
+            ));
+        }
+        Ok(vec![Instruction::Simulate { edits, queries }])
+    }
+}
