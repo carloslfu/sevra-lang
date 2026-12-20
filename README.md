@@ -32,6 +32,13 @@ The assistant needs two working hours to prepare projections for Sarah. A Friday
 
 The meeting agenda remains valid. Run with `--json` for the complete trace or add `--db demo.sqlite` to create a new journal and verify recovery. Sevra refuses to replace an existing file.
 
+To install just the CLI from the versioned source, run the following from any directory.
+
+```sh
+cargo install --locked --git https://github.com/carloslfu/sevra-lang --tag v0.1.0
+sevra-lang demo stale-plan --offline
+```
+
 ## A first program
 
 Paste this into **Write a program** in the [playground](https://www.sevrahq.com/#playground) or save it as `stock.world` and run `cargo run -- run stock.world`.
@@ -71,11 +78,11 @@ The host supplies time, observations, permissions and approvals. Treat the CLI, 
 
 ## Embed or connect
 
-The package is `sevra-lang`. The Rust library is `sevra` and the executable is `sevra-lang`. From a neighboring Rust project, add the following dependency.
+The package is `sevra-lang`. The Rust library is `sevra` and the executable is `sevra-lang`. Add this dependency to your project's `Cargo.toml` for an in-memory world.
 
 ```toml
 [dependencies]
-sevra = { package = "sevra-lang", path = "../sevra-lang", default-features = false }
+sevra = { package = "sevra-lang", git = "https://github.com/carloslfu/sevra-lang", tag = "v0.1.0", default-features = false }
 ```
 
 ```rust
