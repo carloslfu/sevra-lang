@@ -43,7 +43,7 @@ pub(super) fn call(at: Location, name: &str, args: Vec<Expr>) -> Result<Expr> {
             if !args_ty.is_empty() && args_ty.len() <= 256 && args_ty.len() % 2 == 0 =>
         {
             let mut slots = vec![];
-            for pair in args.chunks_exact(2) {
+            for pair in args.as_chunks::<2>().0 {
                 let (Op::Literal(Value::Instant(a)), Op::Literal(Value::Instant(b))) =
                     (&pair[0].op, &pair[1].op)
                 else {

@@ -1,0 +1,27 @@
+// Stock counts are physical units. An expected shipment is only a forecast.
+entity Part { label: Text, on_hand: Int, reserved: Int, minimum: Int }
+entity Shipment { part: PartId, estimated: Int, received: Evidence<Int> }
+
+let filters = Part { label: "Filters", on_hand: 12, reserved: 9, minimum: 5 }
+let seals = Part { label: "Seals", on_hand: 20, reserved: 4, minimum: 3 }
+let inbound = Shipment { part: filters, estimated: 10, received: unknown }
+
+derive available = filters.on_hand - filters.reserved
+derive projected = available + if(inbound.part == filters,
+    forecast(inbound.received, inbound.estimated), 0)
+derive short = projected < filters.minimum
+derive low_lines = count(Part as p where p.on_hand - p.reserved < p.minimum)
+watch rising(short) propose "Review the filter order"
+
+artifact notice = filters.label + " remaining after delivery: " + show(projected) when short
+action notify = send(mail, approved(notice))
+
+query Part as p where p.on_hand - p.reserved < p.minimum select p.id, p.label
+query available
+query projected
+simulate {
+    set inbound.estimated = 1
+    query projected
+    query short
+}
+explain projected
