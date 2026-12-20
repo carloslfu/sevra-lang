@@ -26,6 +26,8 @@ The two SQLite policies see the same observations, approval availability, expiry
 
 The runtime variants use a host-selected `action("deliver")` or a compiled `commit deliver`. Both take the same validation path. We check expected failure codes, outbox counts, duplicate replay, direct/program agreement and equivalence to full recomputation. Two cases use real SQLite handles for handoff and an intervening writer.
 
+Separate [runtime tests](tests/runtime.rs) release two writers together against the same reviewed generation. One commits. The other observes a storage conflict, reopens and recovers the original receipt. A property test also compares late, withdrawn and conflicting evidence against an independent calculation. For each knowledge prefix it selects the greatest eligible effective time and takes the set of assertions at that instant. This oracle uses neither the runtime merge rule implementation nor its replay code.
+
 Current-fact checks alone let eight obsolete decisions through, including the change from v12 to v13 and back. Version checks closed those gaps in this fixture. The tie with explicit SQL matters. Reducing the maintenance burden of that key list remains a hypothesis. The equal runtime results also tell us little about how often a model will select the right action. These hand-authored histories are regression tests. Their frequencies do not estimate real-world prevalence.
 
 The seed controls order. Repeating it cannot create new evidence. Use one to eight workers and a fresh checkpoint path.

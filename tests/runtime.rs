@@ -430,3 +430,112 @@ fn direct_inspection_shares_semantics_and_accepts_only_data() {
     assert!(w.prepare(&r, "key").is_err());
     assert_eq!(w.revision(), 0);
 }
+#[test]
+#[cfg(feature = "sqlite")]
+fn simultaneous_writers_publish_one_receipt_or_reopen_and_replay() {
+    use std::{sync::Barrier, thread};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("race.sqlite");
+    let mut first =
+        World::create(&path, compile(MODEL, ReadOnly).unwrap(), t(0), MockMail).unwrap();
+    ready(&mut first);
+    let second = World::open(&path, MockMail).unwrap();
+    let cut = first.revision();
+    let frozen = World::snapshot(&path).unwrap();
+    let gate = Barrier::new(2);
+    // Both candidates have the same journal prefix and authorization.
+    let writers = [first, second].map(|world| {
+        let pending = plan(&world, "retry");
+        (world, pending)
+    });
+    let outcomes = thread::scope(|s| {
+        let threads = writers.map(|(mut world, pending)| {
+            let start = &gate;
+            s.spawn(move || {
+                start.wait();
+                let outcome = world.commit(&pending);
+                let committed = usize::from(outcome.is_ok());
+                assert_eq!(world.revision(), cut + committed as u64);
+                assert_eq!(world.outbox().count(), committed);
+                outcome
+            })
+        });
+        threads.map(|handle| handle.join().unwrap())
+    });
+    assert_eq!(outcomes.iter().filter(|r| r.is_ok()).count(), 1);
+    let failed = outcomes.iter().find_map(|r| r.as_ref().err()).unwrap();
+    assert_eq!(failed.code, "R031");
+    let won = outcomes.iter().find_map(|r| r.as_ref().ok()).unwrap();
+    assert!(!won.replayed);
+    assert_eq!(frozen.revision(), cut);
+    assert_eq!(frozen.outbox().count(), 0);
+    let mut reopened = World::open(&path, MockMail).unwrap();
+    let retry = reopened.commit(&plan(&reopened, "retry")).unwrap();
+    assert!(retry.replayed);
+    assert_eq!(retry.delivery, won.delivery);
+    assert_eq!(reopened.outbox().count(), 1);
+    assert_eq!(reopened.events().len() as u64, cut + 1);
+}
+
+// An independent query over an immutable bag of observations. Select the
+// latest effective minute, then compare the set of assertions at that time.
+// Do not call the production merge, replay or dependency implementations.
+fn reference_fact(events: &[(i64, Option<i64>)], cutoff: i64) -> Value {
+    let Some(latest) = events.iter().map(|e| e.0).filter(|&m| m <= cutoff).max() else {
+        return Unknown;
+    };
+    let values: std::collections::BTreeSet<_> = events
+        .iter()
+        .filter(|e| e.0 == latest)
+        .map(|e| e.1)
+        .collect();
+    if values.len() > 1 {
+        Disputed
+    } else if let Some(Some(n)) = values.first() {
+        Confirmed(Box::new(Int(*n)))
+    } else {
+        Unknown
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(96))]
+    #[test]
+    fn historical_evidence_agrees_with_an_independent_reduction(
+        changes in prop::collection::vec((0i64..10, prop::option::of(0i64..5), 0i64..18, 0usize..32), 1..32)
+    ) {
+        let model = "entity Measurement { n: Evidence<Int> }
+                     let sample = Measurement { n: unknown }
+                     derive value = forecast(sample.n, -1)
+                     derive double = value * 2";
+        let mut w = World::memory(compile(model, ReadOnly).unwrap(), t(0), ReadOnly).unwrap();
+        let mut history = vec![];
+        for (offset, (when, value, cutoff, prefix)) in changes.into_iter().enumerate() {
+            let minute = offset as i64 + 1;
+            let effective = 1 + when % minute;
+            let input = Observation::new("feed", t(effective), t(minute));
+            let event = match value {
+                Some(n) => input.set("sample.n", Int(n)),
+                None => input.retract("sample.n")
+            };
+            w.observe(event).unwrap();
+            history.push((effective, value));
+            let known = prefix % (history.len() + 1);
+            let expected = reference_fact(&history[..known], cutoff);
+            let actual = w.as_of("sample.n", t(cutoff), known as u64).unwrap().unwrap();
+            prop_assert_eq!(actual.value, expected);
+            let head = reference_fact(&history, minute);
+            prop_assert_eq!(&w.fact("sample.n").unwrap().value, &head);
+            let reading = w.scalar("double").unwrap();
+            if let Confirmed(v) = head {
+                let Int(n) = *v else {unreachable!()};
+                prop_assert_eq!(reading.result, Ok(Int(n * 2)));
+                prop_assert!(!reading.provisional);
+            } else {
+                prop_assert_eq!(reading.result, Ok(Int(-2)));
+                prop_assert!(reading.provisional);
+            }
+            prop_assert_eq!(w.derived(), w.recompute_all().unwrap());
+        }
+    }
+}
