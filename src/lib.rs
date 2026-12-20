@@ -12,5 +12,7 @@ pub mod assistant;
 pub mod evaluation;
 #[cfg(feature = "cli")]
 pub mod experiment;
+#[cfg(feature = "cli")]
+pub mod mcp;
 #[cfg(feature = "web")]
 pub mod playground;

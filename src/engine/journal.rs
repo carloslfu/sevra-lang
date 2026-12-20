@@ -75,12 +75,14 @@ impl Journal {
 
 #[cfg(feature = "sqlite")]
 impl Journal {
-    fn connect(path: &Path) -> Result<Connection> {
-        let db = Connection::open_with_flags(
-            path,
-            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        )
-        .map_err(storage)?;
+    fn connect(path: &Path, read_only: bool) -> Result<Connection> {
+        let mode = if read_only {
+            OpenFlags::SQLITE_OPEN_READ_ONLY
+        } else {
+            OpenFlags::SQLITE_OPEN_READ_WRITE
+        };
+        let db = Connection::open_with_flags(path, mode | OpenFlags::SQLITE_OPEN_NO_MUTEX)
+            .map_err(storage)?;
         db.busy_timeout(std::time::Duration::from_secs(3))
             .map_err(storage)?;
         db.execute_batch("PRAGMA trusted_schema=OFF; PRAGMA synchronous=FULL;")
@@ -96,7 +98,7 @@ impl Journal {
             options.mode(0o600);
         }
         options.open(path).map_err(storage)?;
-        let mut db = Self::connect(path)?;
+        let mut db = Self::connect(path, false)?;
         let tx = db.transaction().map_err(storage)?;
         tx.execute_batch("CREATE TABLE world (format INTEGER PRIMARY KEY CHECK(format=1), source TEXT NOT NULL, genesis TEXT NOT NULL) STRICT;
                           CREATE TABLE events (seq INTEGER PRIMARY KEY, payload TEXT NOT NULL) STRICT;").map_err(storage)?;
@@ -111,8 +113,8 @@ impl Journal {
             ..Self::memory(genesis)
         })
     }
-    pub fn open(path: &Path) -> Result<(String, Self)> {
-        let mut db = Self::connect(path)?;
+    pub fn open(path: &Path, detach: bool) -> Result<(String, Self)> {
+        let mut db = Self::connect(path, detach)?;
         let tx = db.transaction().map_err(storage)?;
         let (source, genesis): (String, String) = tx
             .query_row(
@@ -140,7 +142,9 @@ impl Journal {
             }
         }
         tx.commit().map_err(storage)?;
-        journal.db = Some(db);
+        if !detach {
+            journal.db = Some(db);
+        }
         Ok((source, journal))
     }
 }

@@ -25,6 +25,16 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Command {
+    /// Serve read-only MCP tools over stdio on one fixed snapshot.
+    Mcp {
+        /// Defaults to the bundled assistant when no path is supplied.
+        #[arg(long, conflicts_with = "file")]
+        db: Option<PathBuf>,
+        #[arg(long)]
+        file: Option<PathBuf>,
+        #[arg(long,default_value=assistant::INITIAL,conflicts_with="db")]
+        now: String,
+    },
     /// Run read-only proposal and repair probes. Scripted offline by default.
     Study(Study),
     /// Check CLI version and login mode. Does not send a model request.
@@ -202,6 +212,22 @@ fn print_json(value: &impl serde::Serialize) -> CliResult<()> {
 
 fn run(args: Cli) -> CliResult<()> {
     match args.command {
+        Command::Mcp { db, file, now } => {
+            let w = if let Some(path) = db {
+                World::snapshot(path)?
+            } else {
+                let source = match file {
+                    Some(path) => load(&path)?,
+                    None => assistant::SOURCE.to_owned(),
+                };
+                World::memory(
+                    compile(&source, Access::ReadOnly)?,
+                    Moment::parse(&now)?,
+                    Access::ReadOnly,
+                )?
+            };
+            sevra::mcp::serve(w, std::io::stdin().lock(), std::io::stdout().lock())?;
+        }
         Command::Study(s) => study(s)?,
         Command::CodexCheck => {
             let client = Codex::preflight()
@@ -268,7 +294,7 @@ fn run(args: Cli) -> CliResult<()> {
             print_json(&World::open(db, Access::ReadOnly)?.observe(event)?)?;
         }
         Command::History { db, since } => {
-            let w = World::open(db, Access::ReadOnly)?;
+            let w = World::snapshot(db)?;
             let events = w.events().get(since..).ok_or("Revision is in the future")?;
             print_json(&json!({"revision":w.revision(),"since":since,"events":events}))?;
         }
@@ -277,7 +303,7 @@ fn run(args: Cli) -> CliResult<()> {
             revision,
             request,
         } => {
-            let w = World::open(db, Access::ReadOnly)?;
+            let w = World::snapshot(db)?;
             let out = if let Some(r) = revision {
                 w.read_at(r, &request)?
             } else {

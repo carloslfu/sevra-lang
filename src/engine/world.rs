@@ -52,7 +52,17 @@ impl World {
     }
     #[cfg(feature = "sqlite")]
     pub fn open(path: impl AsRef<Path>, access: Access) -> Result<Self> {
-        let (source, journal) = Journal::open(path.as_ref())?;
+        Self::recover(path.as_ref(), access, false)
+    }
+    /// Load a fixed snapshot using a read-only SQLite connection, then close
+    /// the connection. Future host updates stay in this in-memory copy.
+    #[cfg(feature = "sqlite")]
+    pub fn snapshot(path: impl AsRef<Path>) -> Result<Self> {
+        Self::recover(path.as_ref(), Access::ReadOnly, true)
+    }
+    #[cfg(feature = "sqlite")]
+    fn recover(path: &Path, access: Access, detach: bool) -> Result<Self> {
+        let (source, journal) = Journal::open(path, detach)?;
         // Recovery can replay past mock effects. It never issues a new one.
         let program = Arc::new(crate::compile(&source, Access::MockMail)?);
         let state = Self::replay(&program, journal.genesis, &journal.events)?;
