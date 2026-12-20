@@ -1,0 +1,208 @@
+{
+  "suite": "planning-v1",
+  "identity": {
+    "provider": "fixture",
+    "model": "scripted",
+    "effort": "none",
+    "client": "planning-v1"
+  },
+  "arm": "direct",
+  "seed": 42,
+  "planned": 6,
+  "completed": 6,
+  "first_valid": 5,
+  "first_correct": 5,
+  "repaired": 1,
+  "correct": 6,
+  "calls": 7,
+  "inference_calls": 0,
+  "cached_calls": 0,
+  "usage": {
+    "input_tokens": 0,
+    "cached_input_tokens": 0,
+    "output_tokens": 0,
+    "reasoning_output_tokens": 0
+  },
+  "unknown_usage_calls": 0,
+  "cash_spend_usd": 0.0,
+  "subscription_allowance_used": 0.0,
+  "rates_per_million": null,
+  "api_equivalent_usd": null,
+  "infrastructure_cost_usd": null,
+  "stop": "complete",
+  "attempts": [
+    {
+      "task": "preliminary",
+      "repair": 0,
+      "prompt_bytes": 2484,
+      "elapsed_ms": 0,
+      "usage": {
+        "input_tokens": 0,
+        "cached_input_tokens": 0,
+        "output_tokens": 0,
+        "reasoning_output_tokens": 0
+      },
+      "answer": {
+        "queries": [
+          "finish",
+          "at_risk",
+          "meeting_at_risk"
+        ],
+        "target": "projections.effort",
+        "value": "60"
+      },
+      "diagnostic": null,
+      "failure": null,
+      "correct": true
+    },
+    {
+      "task": "current",
+      "repair": 0,
+      "prompt_bytes": 2403,
+      "elapsed_ms": 0,
+      "usage": {
+        "input_tokens": 0,
+        "cached_input_tokens": 0,
+        "output_tokens": 0,
+        "reasoning_output_tokens": 0
+      },
+      "answer": {
+        "queries": [
+          "finish",
+          "at_risk",
+          "meeting_at_risk"
+        ],
+        "target": "",
+        "value": ""
+      },
+      "diagnostic": null,
+      "failure": null,
+      "correct": true
+    },
+    {
+      "task": "renegotiate",
+      "repair": 0,
+      "prompt_bytes": 2481,
+      "elapsed_ms": 0,
+      "usage": {
+        "input_tokens": 0,
+        "cached_input_tokens": 0,
+        "output_tokens": 0,
+        "reasoning_output_tokens": 0
+      },
+      "answer": {
+        "queries": [
+          "finish",
+          "at_risk",
+          "meeting_at_risk"
+        ],
+        "target": "projections.deadline",
+        "value": "2026-12-21T11:00:00-05:00"
+      },
+      "diagnostic": null,
+      "failure": null,
+      "correct": true
+    },
+    {
+      "task": "late",
+      "repair": 0,
+      "prompt_bytes": 2415,
+      "elapsed_ms": 0,
+      "usage": {
+        "input_tokens": 0,
+        "cached_input_tokens": 0,
+        "output_tokens": 0,
+        "reasoning_output_tokens": 0
+      },
+      "answer": {
+        "queries": [
+          "finish",
+          "deadline_risk",
+          "meeting_at_risk"
+        ],
+        "target": "revenue.expected",
+        "value": "2026-12-18T16:00:00-05:00"
+      },
+      "diagnostic": {
+        "code": "E006",
+        "message": "Invalid structured field deadline_risk",
+        "stage": "type_check",
+        "suggested_repair": "Query a named derivation and edit only a concrete scalar property"
+      },
+      "failure": null,
+      "correct": false
+    },
+    {
+      "task": "late",
+      "repair": 1,
+      "prompt_bytes": 2852,
+      "elapsed_ms": 0,
+      "usage": {
+        "input_tokens": 0,
+        "cached_input_tokens": 0,
+        "output_tokens": 0,
+        "reasoning_output_tokens": 0
+      },
+      "answer": {
+        "queries": [
+          "finish",
+          "at_risk",
+          "meeting_at_risk"
+        ],
+        "target": "revenue.expected",
+        "value": "2026-12-18T16:00:00-05:00"
+      },
+      "diagnostic": null,
+      "failure": null,
+      "correct": true
+    },
+    {
+      "task": "expedite",
+      "repair": 0,
+      "prompt_bytes": 2494,
+      "elapsed_ms": 0,
+      "usage": {
+        "input_tokens": 0,
+        "cached_input_tokens": 0,
+        "output_tokens": 0,
+        "reasoning_output_tokens": 0
+      },
+      "answer": {
+        "queries": [
+          "finish",
+          "at_risk",
+          "meeting_at_risk"
+        ],
+        "target": "revenue.expected",
+        "value": "2026-12-18T14:00:00-05:00"
+      },
+      "diagnostic": null,
+      "failure": null,
+      "correct": true
+    },
+    {
+      "task": "move_meeting",
+      "repair": 0,
+      "prompt_bytes": 2484,
+      "elapsed_ms": 0,
+      "usage": {
+        "input_tokens": 0,
+        "cached_input_tokens": 0,
+        "output_tokens": 0,
+        "reasoning_output_tokens": 0
+      },
+      "answer": {
+        "queries": [
+          "finish",
+          "at_risk",
+          "meeting_at_risk"
+        ],
+        "target": "investors.start",
+        "value": "2026-12-21T11:00:00-05:00"
+      },
+      "diagnostic": null,
+      "failure": null,
+      "correct": true
+    }
+  ]
+}

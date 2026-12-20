@@ -1,0 +1,170 @@
+{
+  "suite": "planning-v1",
+  "identity": {
+    "provider": "fixture",
+    "model": "scripted",
+    "effort": "none",
+    "client": "planning-v1"
+  },
+  "arm": "language",
+  "seed": 42,
+  "planned": 6,
+  "completed": 6,
+  "first_valid": 5,
+  "first_correct": 5,
+  "repaired": 1,
+  "correct": 6,
+  "calls": 7,
+  "inference_calls": 0,
+  "cached_calls": 0,
+  "usage": {
+    "input_tokens": 0,
+    "cached_input_tokens": 0,
+    "output_tokens": 0,
+    "reasoning_output_tokens": 0
+  },
+  "unknown_usage_calls": 0,
+  "cash_spend_usd": 0.0,
+  "subscription_allowance_used": 0.0,
+  "rates_per_million": null,
+  "api_equivalent_usd": null,
+  "infrastructure_cost_usd": null,
+  "stop": "complete",
+  "attempts": [
+    {
+      "task": "preliminary",
+      "repair": 0,
+      "prompt_bytes": 2535,
+      "elapsed_ms": 0,
+      "usage": {
+        "input_tokens": 0,
+        "cached_input_tokens": 0,
+        "output_tokens": 0,
+        "reasoning_output_tokens": 0
+      },
+      "answer": {
+        "program": "simulate { set projections.effort = 60m\nquery finish\nquery at_risk\nquery meeting_at_risk }"
+      },
+      "diagnostic": null,
+      "failure": null,
+      "correct": true
+    },
+    {
+      "task": "current",
+      "repair": 0,
+      "prompt_bytes": 2454,
+      "elapsed_ms": 0,
+      "usage": {
+        "input_tokens": 0,
+        "cached_input_tokens": 0,
+        "output_tokens": 0,
+        "reasoning_output_tokens": 0
+      },
+      "answer": {
+        "program": "query finish\nquery at_risk\nquery meeting_at_risk"
+      },
+      "diagnostic": null,
+      "failure": null,
+      "correct": true
+    },
+    {
+      "task": "renegotiate",
+      "repair": 0,
+      "prompt_bytes": 2532,
+      "elapsed_ms": 0,
+      "usage": {
+        "input_tokens": 0,
+        "cached_input_tokens": 0,
+        "output_tokens": 0,
+        "reasoning_output_tokens": 0
+      },
+      "answer": {
+        "program": "simulate { set projections.deadline = time(\"2026-12-21T11:00:00-05:00\")\nquery finish\nquery at_risk\nquery meeting_at_risk }"
+      },
+      "diagnostic": null,
+      "failure": null,
+      "correct": true
+    },
+    {
+      "task": "late",
+      "repair": 0,
+      "prompt_bytes": 2466,
+      "elapsed_ms": 0,
+      "usage": {
+        "input_tokens": 0,
+        "cached_input_tokens": 0,
+        "output_tokens": 0,
+        "reasoning_output_tokens": 0
+      },
+      "answer": {
+        "program": "simulate { set revenue.expected = time(\"2026-12-18T16:00:00-05:00\")\nquery finish\nquery deadline_risk\nquery meeting_at_risk }"
+      },
+      "diagnostic": {
+        "code": "E005",
+        "location": {
+          "column": 7,
+          "line": 3
+        },
+        "message": "Unknown name deadline_risk",
+        "stage": "resolve",
+        "suggested_repair": "Use an identifier declared in the current world"
+      },
+      "failure": null,
+      "correct": false
+    },
+    {
+      "task": "late",
+      "repair": 1,
+      "prompt_bytes": 2926,
+      "elapsed_ms": 0,
+      "usage": {
+        "input_tokens": 0,
+        "cached_input_tokens": 0,
+        "output_tokens": 0,
+        "reasoning_output_tokens": 0
+      },
+      "answer": {
+        "program": "simulate { set revenue.expected = time(\"2026-12-18T16:00:00-05:00\")\nquery finish\nquery at_risk\nquery meeting_at_risk }"
+      },
+      "diagnostic": null,
+      "failure": null,
+      "correct": true
+    },
+    {
+      "task": "expedite",
+      "repair": 0,
+      "prompt_bytes": 2545,
+      "elapsed_ms": 0,
+      "usage": {
+        "input_tokens": 0,
+        "cached_input_tokens": 0,
+        "output_tokens": 0,
+        "reasoning_output_tokens": 0
+      },
+      "answer": {
+        "program": "simulate { set revenue.expected = time(\"2026-12-18T14:00:00-05:00\")\nquery finish\nquery at_risk\nquery meeting_at_risk }"
+      },
+      "diagnostic": null,
+      "failure": null,
+      "correct": true
+    },
+    {
+      "task": "move_meeting",
+      "repair": 0,
+      "prompt_bytes": 2535,
+      "elapsed_ms": 0,
+      "usage": {
+        "input_tokens": 0,
+        "cached_input_tokens": 0,
+        "output_tokens": 0,
+        "reasoning_output_tokens": 0
+      },
+      "answer": {
+        "program": "simulate { set investors.start = time(\"2026-12-21T11:00:00-05:00\")\nquery finish\nquery at_risk\nquery meeting_at_risk }"
+      },
+      "diagnostic": null,
+      "failure": null,
+      "correct": true
+    }
+  ]
+}
