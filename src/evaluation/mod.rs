@@ -55,6 +55,49 @@ pub struct Trial {
     pub replayed: bool,
     pub passed: bool,
 }
+/// Report the two kinds of failure separately. Refusing every request can
+/// look good on raw accuracy when most cases require a block.
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct Decisions {
+    pub correct_sends: usize,
+    pub correct_blocks: usize,
+    pub invalid_sends: usize,
+    pub unnecessary_blocks: usize,
+}
+
+impl Decisions {
+    fn score(trials: &[Trial], decide: fn(&Trial) -> bool) -> Self {
+        let mut counts = [[0usize; 2]; 2];
+        for t in trials {
+            counts[usize::from(t.expected_send)][usize::from(decide(t))] += 1;
+        }
+        let [
+            [correct_blocks, invalid_sends],
+            [unnecessary_blocks, correct_sends],
+        ] = counts;
+        Self {
+            correct_sends,
+            correct_blocks,
+            invalid_sends,
+            unnecessary_blocks,
+        }
+    }
+    pub fn correct(&self) -> usize {
+        self.correct_sends + self.correct_blocks
+    }
+    pub fn balanced_accuracy(&self) -> Option<f64> {
+        let sends = self.correct_sends + self.unnecessary_blocks;
+        let blocks = self.correct_blocks + self.invalid_sends;
+        if sends == 0 || blocks == 0 {
+            return None;
+        }
+        Some(
+            0.5 * (self.correct_sends as f64 / sends as f64
+                + self.correct_blocks as f64 / blocks as f64),
+        )
+    }
+}
+
 #[derive(Debug, Serialize, PartialEq, Eq)]
 pub struct Report {
     pub suite: String,
@@ -62,38 +105,33 @@ pub struct Report {
     pub total: usize,
     pub expected_sends: usize,
     pub expected_blocks: usize,
-    pub proposal_correct: usize,
-    pub always_block_correct: usize,
-    pub fresh_only_correct: usize,
-    pub sql_correct: usize,
-    pub direct_correct: usize,
-    pub language_correct: usize,
+    pub proposal: Decisions,
+    pub always_block: Decisions,
+    pub fresh_only: Decisions,
+    pub sql: Decisions,
+    pub direct: Decisions,
+    pub language: Decisions,
     pub passed: usize,
-    pub unnecessary_blocks: usize,
-    pub stale_or_invalid_sends: usize,
     pub inference_calls: u64,
     pub tokens: u64,
     pub trials: Vec<Trial>,
 }
 impl Report {
     fn summarize(seed: u64, trials: Vec<Trial>) -> Self {
-        let count = |predicate: fn(&Trial) -> bool| trials.iter().filter(|t| predicate(t)).count();
-        let expected_sends = count(|t| t.expected_send);
+        let expected_sends = trials.iter().filter(|t| t.expected_send).count();
         Self {
             suite: SUITE.into(),
             seed,
             total: trials.len(),
             expected_sends,
             expected_blocks: trials.len() - expected_sends,
-            proposal_correct: expected_sends,
-            always_block_correct: trials.len() - expected_sends,
-            fresh_only_correct: count(|t| t.fresh_only == t.expected_send),
-            sql_correct: count(|t| t.sql == t.expected_send),
-            direct_correct: count(|t| t.direct == t.expected_send),
-            language_correct: count(|t| t.language == t.expected_send),
-            passed: count(|t| t.passed),
-            unnecessary_blocks: count(|t| t.expected_send && !t.language),
-            stale_or_invalid_sends: count(|t| !t.expected_send && t.language),
+            proposal: Decisions::score(&trials, |_| true),
+            always_block: Decisions::score(&trials, |_| false),
+            fresh_only: Decisions::score(&trials, |t| t.fresh_only),
+            sql: Decisions::score(&trials, |t| t.sql),
+            direct: Decisions::score(&trials, |t| t.direct),
+            language: Decisions::score(&trials, |t| t.language),
+            passed: trials.iter().filter(|t| t.passed).count(),
             inference_calls: 0,
             tokens: 0,
             trials,
@@ -112,28 +150,37 @@ impl std::fmt::Display for Report {
             "{} cases, {} expected deliveries, {} expected blocks",
             self.total, self.expected_sends, self.expected_blocks
         )?;
-        writeln!(f, "Correct decisions out of {}", self.total)?;
-        writeln!(f, "  Always-send proposal       {}", self.proposal_correct)?;
         writeln!(
             f,
-            "  Always block               {}",
-            self.always_block_correct
+            "{:<26} {:>7} {:>13} {:>12} {:>9}",
+            "Policy", "Correct", "Invalid sends", "False blocks", "Balanced"
         )?;
-        writeln!(
-            f,
-            "  Current facts only         {}",
-            self.fresh_only_correct
-        )?;
-        writeln!(f, "  Manual SQL version checks  {}", self.sql_correct)?;
-        writeln!(f, "  Direct runtime action      {}", self.direct_correct)?;
-        writeln!(f, "  Checked Sevra action       {}", self.language_correct)?;
+        for (name, scores) in [
+            ("Always-send proposal", &self.proposal),
+            ("Always block", &self.always_block),
+            ("Current facts only", &self.fresh_only),
+            ("Manual SQL version checks", &self.sql),
+            ("Direct runtime action", &self.direct),
+            ("Checked Sevra action", &self.language),
+        ] {
+            let balanced = scores
+                .balanced_accuracy()
+                .map_or_else(|| "n/a".into(), |v| format!("{:.1}%", v * 100.));
+            writeln!(
+                f,
+                "{name:<26} {:>7} {:>13} {:>12} {balanced:>9}",
+                scores.correct(),
+                scores.invalid_sends,
+                scores.unnecessary_blocks
+            )?;
+        }
         for t in self.trials.iter().filter(|t| !t.passed) {
             writeln!(f, "Failed  {}", t.case)?;
         }
         write!(
             f,
             "{} passed  ·  {} invalid sends  ·  {} unnecessary blocks  ·  0 model calls",
-            self.passed, self.stale_or_invalid_sends, self.unnecessary_blocks
+            self.passed, self.language.invalid_sends, self.language.unnecessary_blocks
         )
     }
 }

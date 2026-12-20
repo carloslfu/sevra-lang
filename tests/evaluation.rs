@@ -19,7 +19,14 @@ fn resumable_deterministic_benchmark() {
     assert_eq!(report.passed, 20);
     assert_eq!(report.expected_sends, 6);
     assert_eq!(report.expected_blocks, 14);
-    assert!(report.fresh_only_correct < report.sql_correct);
+    assert_eq!(report.fresh_only.invalid_sends, 8);
+    assert_eq!(report.fresh_only.unnecessary_blocks, 0);
+    assert_eq!(report.fresh_only.correct(), 12);
+    assert_eq!(report.always_block.balanced_accuracy(), Some(0.5));
+    assert_eq!(report.proposal.balanced_accuracy(), Some(0.5));
+    assert_eq!(report.language.balanced_accuracy(), Some(1.));
+    assert_eq!(report.language, report.direct);
+    assert_eq!(report.direct, report.sql);
     assert_eq!(report, run(&Options::default()).unwrap());
     args.seed = 89;
     assert!(run(&args).is_err());
@@ -72,4 +79,15 @@ fn checkpoints_reject_torn_corrupt_or_concurrent_runs_without_appending() {
         assert!(run(&opts).is_err());
         assert_eq!(fs::read_to_string(&path).unwrap(), changed);
     }
+}
+
+#[test]
+fn class_balanced_score_needs_both_kinds_of_case() {
+    let report = run(&Options {
+        limit: 1,
+        ..Options::default()
+    })
+    .unwrap();
+    assert_eq!(report.language.balanced_accuracy(), None);
+    assert!(report.to_string().contains("n/a"));
 }
