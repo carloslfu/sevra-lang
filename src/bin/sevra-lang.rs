@@ -1,6 +1,9 @@
 use clap::{Parser, Subcommand};
 use serde_json::json;
-use sevra::{Access, Diagnostic, Moment, Observation, World, assistant, compile};
+use sevra::{
+    Access, Diagnostic, Moment, Observation, World, assistant, compile,
+    experiment::{self, Arm, Codex, Fixture, Rates},
+};
 use std::{
     error::Error,
     fs::File,
@@ -22,6 +25,10 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Command {
+    /// Run read-only proposal and repair probes. Scripted offline by default.
+    Study(Study),
+    /// Check CLI version and login mode. Does not send a model request.
+    CodexCheck,
     /// Time compilation, queries, propagation, simulation and SQLite recovery.
     Bench {
         #[arg(long, default_value_t = 100)]
@@ -97,6 +104,87 @@ enum Command {
         db: Option<PathBuf>,
     },
 }
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum Source {
+    Fixture,
+    CodexChatgpt,
+}
+#[derive(clap::Args)]
+struct Study {
+    #[arg(long, value_enum, default_value = "language")]
+    arm: Arm,
+    #[arg(long, value_enum, default_value = "fixture")]
+    provider: Source,
+    /// Print model-visible prompts and schemas without invoking a provider.
+    #[arg(long)]
+    prompts: bool,
+    #[arg(long, default_value_t = 42)]
+    seed: u64,
+    /// Between 1 and 6. The live default is one task.
+    #[arg(long)]
+    limit: Option<usize>,
+    /// Includes attempted repairs. The live default is one call.
+    #[arg(long)]
+    max_calls: Option<usize>,
+    /// Stop before the next request once this many tokens have been reported.
+    #[arg(long, default_value_t = 100_000)]
+    stop_tokens: u64,
+    #[arg(long, default_value_t = 1)]
+    repairs: usize,
+    #[arg(long)]
+    checkpoint: Option<PathBuf>,
+    #[arg(long)]
+    resume: bool,
+    /// Opt into ChatGPT usage after checking plan eligibility, allowance and any extra billing.
+    #[arg(long)]
+    allow_subscription_usage: bool,
+    #[arg(long, default_value_t = 90)]
+    timeout_seconds: u64,
+    /// Optional API-equivalent USD rates per million input,cached,output tokens.
+    #[arg(long,value_delimiter=',',num_args=1..=3)]
+    rates: Vec<f64>,
+}
+fn study(s: Study) -> CliResult<()> {
+    if s.prompts {
+        return print_json(&experiment::prompts(s.arm, s.seed));
+    }
+    let live = matches!(s.provider, Source::CodexChatgpt);
+    let opts = experiment::Options {
+        arm: s.arm,
+        seed: s.seed,
+        limit: s.limit.unwrap_or(if live { 1 } else { 6 }),
+        max_calls: s.max_calls.unwrap_or(if live { 1 } else { 12 }),
+        repairs: s.repairs,
+        stop_tokens: s.stop_tokens,
+        checkpoint: s.checkpoint,
+        resume: s.resume,
+        rates: match s.rates.as_slice() {
+            [] => None,
+            [input, cached, output] => Some(Rates(*input, *cached, *output)),
+            _ => return Err("Specify all three comma-separated rates".into()),
+        },
+    };
+    let report = match s.provider {
+        Source::Fixture => experiment::run(&mut Fixture, &opts)?,
+        Source::CodexChatgpt => {
+            if !s.allow_subscription_usage || opts.checkpoint.is_none() {
+                return Err("Live mode requires --allow-subscription-usage and --checkpoint. Check your allowance and possible additional charges first".into());
+            }
+            let mut provider=Codex::connect(true,std::time::Duration::from_secs(s.timeout_seconds))
+                .map_err(|e|format!("Codex preflight failed ({e:?}). Check codex login status and use a 5–300 second timeout"))?;
+            experiment::run(&mut provider, &opts)?
+        }
+    };
+    print_json(&report)?;
+    if report.stop != experiment::Stop::Complete {
+        return Err(format!(
+            "Study stopped ({:?}). Results include all recorded attempts",
+            report.stop
+        )
+        .into());
+    }
+    Ok(())
+}
 fn load(file: &Path) -> CliResult<String> {
     let mut data = String::new();
     File::open(file)?
@@ -114,6 +202,14 @@ fn print_json(value: &impl serde::Serialize) -> CliResult<()> {
 
 fn run(args: Cli) -> CliResult<()> {
     match args.command {
+        Command::Study(s) => study(s)?,
+        Command::CodexCheck => {
+            let client = Codex::preflight()
+                .map_err(|e| format!("Codex preflight failed ({e:?}). No model request sent"))?;
+            print_json(
+                &json!({"cli":client.client,"login":"ChatGPT","requested_model":client.model,"availability_verified":false,"model_calls":0}),
+            )?;
+        }
         Command::Bench { iterations } => {
             print_json(&sevra::evaluation::performance::run(iterations)?)?
         }

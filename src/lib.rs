@@ -10,5 +10,7 @@ pub use engine::*;
 pub mod assistant;
 #[cfg(feature = "cli")]
 pub mod evaluation;
+#[cfg(feature = "cli")]
+pub mod experiment;
 #[cfg(feature = "web")]
 pub mod playground;
