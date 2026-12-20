@@ -331,3 +331,9 @@ impl World {
             .collect()
     }
 }
+
+impl Request {
+    pub fn is_delivery(&self) -> bool {
+        matches!(self.commands.as_slice(), [Instruction::Send(_)])
+    }
+}
