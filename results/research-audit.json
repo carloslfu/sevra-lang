@@ -1,0 +1,40 @@
+{
+  "unimapx": {
+    "astra": {
+      "runs": 230,
+      "successes": 227,
+      "parts": {
+        "gen_clean": 100.0,
+        "gen_random": 98.66666666666667,
+        "precision": 95.0,
+        "long_horizon": 100.0,
+        "memory": 100.0
+      },
+      "macro": 98.58333333333334
+    },
+    "neon": {
+      "runs": 230,
+      "successes": 198,
+      "parts": {
+        "gen_clean": 84.33333333333333,
+        "gen_random": 82.83333333333333,
+        "precision": 97.5,
+        "long_horizon": 88.375,
+        "memory": 100.0
+      },
+      "macro": 92.36458333333333
+    },
+    "shared_layouts": {
+      "higher": 30,
+      "equal": 197,
+      "lower": 2
+    }
+  },
+  "banking": {
+    "tasks": 97,
+    "documents": 698,
+    "references": 949,
+    "distinct": 215,
+    "missing": 0
+  }
+}

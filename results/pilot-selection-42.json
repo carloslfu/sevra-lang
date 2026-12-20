@@ -1,0 +1,290 @@
+{
+  "kind": "selection_only",
+  "seed": 42,
+  "splits": [
+    {
+      "calibration": {
+        "id": "v2F2__finance__s2027",
+        "probes": 1
+      },
+      "name": "StateMemBench A",
+      "selected": [
+        {
+          "id": "v2F2__research_2604_11543__s2006",
+          "probes": 1
+        },
+        {
+          "id": "v2F1__shopping__s2031",
+          "probes": 1
+        },
+        {
+          "id": "v2F7__shopping__s806",
+          "probes": 1
+        },
+        {
+          "id": "v2F1__finance__s2002",
+          "probes": 1
+        },
+        {
+          "id": "v2F4__research_2407_13248__s808",
+          "probes": 1
+        },
+        {
+          "id": "v2F4__shopping__s2031",
+          "probes": 1
+        },
+        {
+          "id": "v2F2__shopping__s807",
+          "probes": 1
+        },
+        {
+          "id": "v2F5__shopping__s802",
+          "probes": 1
+        },
+        {
+          "id": "v2F3__shopping__s802",
+          "probes": 1
+        },
+        {
+          "id": "v2F3__finance__s2026",
+          "probes": 1
+        }
+      ],
+      "total_probes": 190,
+      "total_units": 190
+    },
+    {
+      "calibration": {
+        "id": "fuse_F1_F3_F4__shopping__s1201_n38",
+        "probes": 3
+      },
+      "name": "StateMemBench B",
+      "selected": [
+        {
+          "id": "fuse_F1_F3_F4__finance__s1203_n38",
+          "probes": 3
+        },
+        {
+          "id": "fuse_F1_F4_F7__finance__s900_n38",
+          "probes": 3
+        },
+        {
+          "id": "fuse_F1_F4_F7__shopping__s902_n38",
+          "probes": 3
+        },
+        {
+          "id": "fuse_F1_F3_F4__research_2604_10985v1__s1201_n38",
+          "probes": 3
+        },
+        {
+          "id": "fuse_F2_F3_F5__research_2604_11543__s1002_n38",
+          "probes": 3
+        },
+        {
+          "id": "fuse_F2_F3_F5__finance__s1002_n38",
+          "probes": 3
+        },
+        {
+          "id": "fuse_F2_F7_F5__shopping__s1300_n38",
+          "probes": 3
+        },
+        {
+          "id": "fuse_F4_F7_F5__finance__s1103_n38",
+          "probes": 3
+        },
+        {
+          "id": "fuse_F4_F7_F5__research_2604_11543__s1102_n38",
+          "probes": 3
+        },
+        {
+          "id": "fuse_F2_F7_F5__research_2604_11543__s1302_n38",
+          "probes": 3
+        }
+      ],
+      "total_probes": 132,
+      "total_units": 44
+    },
+    {
+      "calibration": {
+        "id": "gpt4_45189cb4",
+        "probes": 1
+      },
+      "name": "LongMemEval-S cleaned",
+      "selected": [
+        {
+          "id": "gpt4_18c2b244",
+          "probes": 1
+        },
+        {
+          "id": "a2f3aa27",
+          "probes": 1
+        },
+        {
+          "id": "bbf86515",
+          "probes": 1
+        },
+        {
+          "id": "c4ea545c",
+          "probes": 1
+        },
+        {
+          "id": "a1cc6108",
+          "probes": 1
+        },
+        {
+          "id": "e01b8e2f",
+          "probes": 1
+        },
+        {
+          "id": "8979f9ec",
+          "probes": 1
+        },
+        {
+          "id": "gpt4_2f91af09",
+          "probes": 1
+        },
+        {
+          "id": "8550ddae",
+          "probes": 1
+        },
+        {
+          "id": "0edc2aef",
+          "probes": 1
+        },
+        {
+          "id": "af082822",
+          "probes": 1
+        },
+        {
+          "id": "86f00804",
+          "probes": 1
+        },
+        {
+          "id": "gpt4_372c3eed_abs",
+          "probes": 1
+        },
+        {
+          "id": "gpt4_7ca326fa",
+          "probes": 1
+        },
+        {
+          "id": "d596882b",
+          "probes": 1
+        },
+        {
+          "id": "26bdc477",
+          "probes": 1
+        },
+        {
+          "id": "8b9d4367",
+          "probes": 1
+        },
+        {
+          "id": "gpt4_4cd9eba1",
+          "probes": 1
+        },
+        {
+          "id": "a346bb18",
+          "probes": 1
+        },
+        {
+          "id": "a9f6b44c",
+          "probes": 1
+        }
+      ],
+      "total_probes": 500,
+      "total_units": 500
+    },
+    {
+      "calibration": {
+        "id": "task_058",
+        "probes": 1
+      },
+      "name": "Banking knowledge",
+      "selected": [
+        {
+          "id": "task_054",
+          "probes": 1
+        },
+        {
+          "id": "task_083",
+          "probes": 1
+        },
+        {
+          "id": "task_099",
+          "probes": 1
+        },
+        {
+          "id": "task_002",
+          "probes": 1
+        },
+        {
+          "id": "task_003",
+          "probes": 1
+        },
+        {
+          "id": "task_059",
+          "probes": 1
+        },
+        {
+          "id": "task_004",
+          "probes": 1
+        },
+        {
+          "id": "task_092",
+          "probes": 1
+        },
+        {
+          "id": "task_024",
+          "probes": 1
+        },
+        {
+          "id": "task_088",
+          "probes": 1
+        },
+        {
+          "id": "task_045",
+          "probes": 1
+        },
+        {
+          "id": "task_019",
+          "probes": 1
+        },
+        {
+          "id": "task_049",
+          "probes": 1
+        },
+        {
+          "id": "task_021",
+          "probes": 1
+        },
+        {
+          "id": "task_060",
+          "probes": 1
+        },
+        {
+          "id": "task_041",
+          "probes": 1
+        },
+        {
+          "id": "task_070",
+          "probes": 1
+        },
+        {
+          "id": "task_073",
+          "probes": 1
+        },
+        {
+          "id": "task_046",
+          "probes": 1
+        },
+        {
+          "id": "task_091",
+          "probes": 1
+        }
+      ],
+      "total_probes": 97,
+      "total_units": 97
+    }
+  ]
+}

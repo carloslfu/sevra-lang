@@ -1,0 +1,70 @@
+{
+  "inference_calls": 0,
+  "kind": "retrieval_diagnostic_only",
+  "seed": 42,
+  "splits": [
+    {
+      "bm25_10": {
+        "full_coverage": 5,
+        "mean_recall": 0.8675
+      },
+      "bm25_5": {
+        "full_coverage": 2,
+        "mean_recall": 0.6516666666666666
+      },
+      "labeled": 10,
+      "probes": 10,
+      "recent_10": {
+        "full_coverage": 0,
+        "mean_recall": 0.48166666666666663
+      },
+      "recent_5": {
+        "full_coverage": 0,
+        "mean_recall": 0.11666666666666665
+      },
+      "split": "StateMemBench A"
+    },
+    {
+      "bm25_10": {
+        "full_coverage": 9,
+        "mean_recall": 0.676111111111111
+      },
+      "bm25_5": {
+        "full_coverage": 4,
+        "mean_recall": 0.5576984126984125
+      },
+      "labeled": 30,
+      "probes": 30,
+      "recent_10": {
+        "full_coverage": 0,
+        "mean_recall": 0.0865079365079365
+      },
+      "recent_5": {
+        "full_coverage": 0,
+        "mean_recall": 0.011428571428571429
+      },
+      "split": "StateMemBench B"
+    },
+    {
+      "bm25_10": {
+        "full_coverage": 17,
+        "mean_recall": 0.9561403508771928
+      },
+      "bm25_5": {
+        "full_coverage": 16,
+        "mean_recall": 0.9298245614035087
+      },
+      "labeled": 19,
+      "probes": 20,
+      "recent_10": {
+        "full_coverage": 2,
+        "mean_recall": 0.24561403508771926
+      },
+      "recent_5": {
+        "full_coverage": 0,
+        "mean_recall": 0.061403508771929814
+      },
+      "split": "LongMemEval-S cleaned"
+    }
+  ]
+}
