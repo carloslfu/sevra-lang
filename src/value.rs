@@ -1,12 +1,12 @@
 use crate::{Result, diagnostic::error};
-use chrono::{DateTime, Datelike, FixedOffset, SecondsFormat, Timelike};
 use serde::{Deserialize, Serialize};
 use std::fmt;
+use time::{Duration as Span, OffsetDateTime, format_description::well_known::Rfc3339};
 
 pub(crate) const MAX_TEXT: usize = 16_384;
 /// An exact, minute-aligned instant. Comparisons use UTC. Display keeps the offset.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
-pub struct Moment(DateTime<FixedOffset>);
+pub struct Moment(OffsetDateTime);
 
 impl Moment {
     pub fn parse(raw: &str) -> Result<Self> {
@@ -18,8 +18,8 @@ impl Moment {
                 "Use a whole minute and an explicit RFC 3339 offset, e.g. 2026-12-18T16:00:00-05:00",
             )
         };
-        let date = DateTime::parse_from_rfc3339(raw).map_err(|_| invalid())?;
-        // Chrono truncates fractional precision past the ninth digit. Reject
+        let date = OffsetDateTime::parse(raw, &Rfc3339).map_err(|_| invalid())?;
+        // Fractional precision past the ninth digit can be truncated. Reject
         // even a sub-nanosecond remainder instead of rounding it to a minute.
         let remainder = raw.split_once('.').is_some_and(|(_, suffix)| {
             suffix
@@ -35,16 +35,16 @@ impl Moment {
     pub fn plus(self, minutes: i64) -> Option<Self> {
         let d = self
             .0
-            .checked_add_signed(chrono::TimeDelta::try_minutes(minutes)?)?;
+            .checked_add(Span::seconds(minutes.checked_mul(60)?))?;
         ((0..=9999).contains(&d.year())).then_some(Self(d))
     }
     pub(crate) fn since(self, earlier: Self) -> i64 {
-        (self.0 - earlier.0).num_minutes()
+        (self.0 - earlier.0).whole_minutes()
     }
 }
 impl fmt::Display for Moment {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0.to_rfc3339_opts(SecondsFormat::Secs, true))
+        f.write_str(&self.0.format(&Rfc3339).map_err(|_| fmt::Error)?)
     }
 }
 impl Serialize for Moment {
@@ -169,6 +169,24 @@ pub(crate) fn work_finish(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn offsets_compare_by_instant_and_preserve_original_display() {
+        let stamp = "2026-12-18T16:00:00-05:00";
+        let t = Moment::parse(stamp).unwrap();
+        assert_eq!(t.to_string(), stamp);
+        assert_eq!(t, Moment::parse("2026-12-18T21:00:00Z").unwrap());
+        assert_eq!(t.plus(1).unwrap().to_string(), "2026-12-18T16:01:00-05:00");
+        for stamp in ["0000-01-01T00:00:00+08:00", "9999-12-31T23:59:00-05:00"] {
+            let instant = Moment::parse(stamp).unwrap();
+            assert_eq!(instant.to_string(), stamp);
+            assert!(
+                instant
+                    .plus(if stamp.starts_with('0') { -1 } else { 1 })
+                    .is_none()
+            );
+            assert!(instant.plus(i64::MAX).is_none());
+        }
+    }
     #[test]
     fn carries_over_breaks_and_compares_offsets() {
         let t = |s: &str| Moment::parse(s).unwrap();

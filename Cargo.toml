@@ -25,13 +25,13 @@ cli = ["sqlite", "dep:clap", "dep:tempfile"]
 web = ["dep:wasm-bindgen"]
 
 [dependencies]
-chrono = { version = "0.4.44", default-features = false, features = ["std"] }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 rusqlite = { version = "0.44", default-features = false, features = ["bundled"], optional = true }
 clap = { version = "4.6", features = ["derive"], optional = true }
 tempfile = { version = "3", optional = true }
 wasm-bindgen = { version = "=0.2.126", optional = true }
+time = { version = "0.3", default-features = false, features = ["formatting", "parsing"] }
 
 [dev-dependencies]
 proptest = "1"
