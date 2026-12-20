@@ -2,7 +2,7 @@ mod check;
 mod functions;
 mod lexer;
 mod syntax;
-use crate::{Location, Result, Value, value::Type};
+use crate::{Location, Value, value::Type};
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
@@ -11,7 +11,6 @@ use std::{
 pub use check::compile;
 pub(crate) use check::{check_insert, check_requests};
 pub(crate) use functions::apply;
-pub(crate) use lexer::MAX_SOURCE;
 
 /// Assigned by the embedding host. The language cannot create capabilities.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -38,7 +37,7 @@ impl Program {
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub(crate) struct Scope {
     pub schemas: BTreeMap<String, BTreeMap<String, Type>>,
     pub entities: BTreeSet<String>,
@@ -119,16 +118,4 @@ impl Scope {
     pub fn field(&self, kind: &str, name: &str) -> Option<&Type> {
         self.schemas.get(kind)?.get(name)
     }
-}
-
-pub(crate) fn check_file_size(source: &str) -> Result<()> {
-    if source.len() > MAX_SOURCE {
-        return Err(crate::diagnostic::error(
-            "E090",
-            "lex",
-            "Program exceeds 128 KiB",
-            "Split the program into smaller requests",
-        ));
-    }
-    Ok(())
 }

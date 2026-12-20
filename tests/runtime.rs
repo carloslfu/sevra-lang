@@ -1,0 +1,279 @@
+use proptest::prelude::*;
+use sevra::{
+    Access::*,
+    Moment, Observation, Output,
+    Value::{self, *},
+    World, compile,
+};
+
+const MODEL: &str = r#"
+entity Item { cost: Int, active: Bool, arrival: Evidence<Instant> }
+let a = Item { cost: 20, active: true, arrival: unknown }
+let b = Item { cost: 5, active: false, arrival: unknown }
+derive chosen = if(a.active, a, b)
+derive due = chosen.cost * 2
+derive large = due > 50
+derive other = b.cost + 7
+derive both = due + other
+derive expensive = count(Item as i where i.active and i.cost > 25)
+watch rising(large) propose "Ask for review"
+artifact quote = "Charge " + show(due)
+artifact letter = "Customer / " + body(quote)
+artifact spare = show(other)
+action send_letter = send(mail, approved(letter))
+"#;
+
+fn t(n: i64) -> Moment {
+    Moment::parse("2026-12-16T09:00:00-05:00")
+        .unwrap()
+        .plus(n)
+        .unwrap()
+}
+fn world() -> World {
+    World::memory(compile(MODEL, ReadOnly).unwrap(), t(0), MockMail).unwrap()
+}
+fn val(w: &World, e: &str) -> Value {
+    w.scalar(e).unwrap().result.unwrap()
+}
+fn change(n: i64, v: i64) -> Observation {
+    Observation::new("pricing", t(n), t(n)).set("a.cost", Int(v))
+}
+fn build(w: &mut World, d: &str) {
+    w.build(&w.check(&format!("build {d}")).unwrap()).unwrap();
+}
+fn ready(w: &mut World) {
+    build(w, "quote");
+    build(w, "letter");
+    w.approve("letter", w.generation("letter").unwrap(), "reviewer", t(90))
+        .unwrap();
+}
+fn plan(w: &World, key: &str) -> sevra::Prepared {
+    w.prepare(&w.check("commit send_letter").unwrap(), key)
+        .unwrap()
+}
+
+#[test]
+fn time_travel_conflicts_retraction_and_late_delivery() {
+    let mut w = world();
+    w.observe(change(3, 30)).unwrap();
+    let late = w
+        .observe(Observation::new("late", t(1), t(4)).set("a.cost", Int(25)))
+        .unwrap();
+    assert!(!late.recomputed.contains(&"due".into()));
+    assert_eq!(w.as_of("a.cost", t(2), 1).unwrap().unwrap().value, Int(20));
+    assert_eq!(w.as_of("a.cost", t(2), 2).unwrap().unwrap().value, Int(25));
+    assert_eq!(w.fact("a.cost").unwrap().value, Int(30));
+    w.observe(Observation::new("other", t(3), t(5)).set("a.cost", Int(33)))
+        .unwrap();
+    assert_eq!(w.fact("a.cost").unwrap().value, Disputed);
+    assert!(w.scalar("due").unwrap().result.is_err());
+    w.observe(change(6, 40)).unwrap();
+    assert_eq!(val(&w, "due"), Int(80));
+    w.observe(Observation::new("owner", t(7), t(7)).retract("a.cost"))
+        .unwrap();
+    assert_eq!(w.fact("a.cost").unwrap().value, Unknown);
+    assert_eq!(w.as_of("a.cost", t(3), 5).unwrap().unwrap().value, Disputed);
+    assert!(w.scalar("due").unwrap().result.is_err());
+    assert_eq!(
+        w.read_at(1, "query due").unwrap()[0],
+        Output::Scalar {
+            reading: sevra::Reading {
+                result: Ok(Int(60)),
+                inputs: std::collections::BTreeMap::from([("due".into(), 1)]),
+                provisional: false
+            }
+        }
+    );
+}
+#[test]
+fn evidence_stays_uncertain_until_a_host_confirms_it() {
+    let mut w = world();
+    let e = "forecast(a.arrival, now())";
+    assert!(w.scalar(e).unwrap().provisional);
+    assert_eq!(val(&w, "confirmed(a.arrival)"), Bool(false));
+    assert!(w.scalar("require(a.arrival)").unwrap().result.is_err());
+    w.observe(Observation::new("feed", t(1), t(2)).set("a.arrival", Instant(t(1))))
+        .unwrap();
+    assert_eq!(val(&w, "require(a.arrival)"), Instant(t(1)));
+    assert!(!w.scalar(e).unwrap().provisional);
+    w.observe(Observation::new("alt", t(1), t(3)).set("a.arrival", Instant(t(2))))
+        .unwrap();
+    assert_eq!(val(&w, "a.arrival"), Disputed);
+    assert!(w.scalar(e).unwrap().provisional);
+    assert!(w.check("simulate { set a.arrival = now() }").is_err());
+}
+#[test]
+fn transitive_invalidation_diamonds_and_reactive_edges() {
+    let mut w = world();
+    ready(&mut w);
+    build(&mut w, "spare");
+    let untouched = w.generation("spare");
+    let delta = w.observe(change(1, 27)).unwrap();
+    assert_eq!(delta.proposals, ["Ask for review"]);
+    assert_eq!(
+        delta.invalidated["letter"].path,
+        ["a.cost", "due", "quote", "letter"]
+    );
+    assert!(delta.invalidated.contains_key("approval(letter)"));
+    assert!(w.stale("spare").is_none());
+    assert_eq!(w.generation("spare"), untouched);
+    assert!(w.observe(change(2, 50)).unwrap().proposals.is_empty());
+    let d = w.observe(change(3, 5).set("b.cost", Int(7))).unwrap();
+    assert_eq!(d.recomputed.iter().filter(|s| *s == "both").count(), 1);
+    assert_eq!(w.observe(change(4, 32)).unwrap().proposals.len(), 1);
+    assert_eq!(w.derived(), w.recompute_all().unwrap());
+}
+#[test]
+fn dynamic_reads_drop_inactive_fields_and_capture_empty_scans() {
+    let mut w = world();
+    assert_eq!(val(&w, "expensive"), Int(0));
+    let delta = w
+        .insert(
+            "feed",
+            t(1),
+            "let c = Item {cost:45,active:true,arrival:unknown}",
+        )
+        .unwrap();
+    assert_eq!(delta.recomputed, ["expensive"]);
+    assert_eq!(val(&w, "expensive"), Int(1));
+    assert_eq!(w.as_of("c.cost", t(1), 1).unwrap().unwrap().value, Int(45));
+    assert!(w.as_of("c.cost", t(1), 0).unwrap().is_none());
+    w.observe(Observation::new("feed", t(2), t(2)).set("a.active", Bool(false)))
+        .unwrap();
+    let delta = w.observe(change(3, 99)).unwrap();
+    assert!(delta.recomputed.is_empty());
+    assert_eq!(val(&w, "due"), Int(10));
+    assert_eq!(w.derived(), w.recompute_all().unwrap());
+}
+#[test]
+fn simulation_is_isolated_and_simultaneous() {
+    let mut w = world();
+    ready(&mut w);
+    let before = w.derived();
+    let revision = w.revision();
+    let preview = w
+        .read("simulate {set a.cost = b.cost set b.cost = a.cost query due query other}")
+        .unwrap();
+    let Output::Simulation {
+        changes, outputs, ..
+    } = &preview[0]
+    else {
+        panic!()
+    };
+    assert_eq!(outputs.len(), 2);
+    assert!(matches!(&outputs[1],Output::Scalar{reading} if reading.result==Ok(Int(27))));
+    assert!(changes.invalidated.contains_key("letter"));
+    assert_eq!(w.derived(), before);
+    assert_eq!(w.revision(), revision);
+    assert!(w.stale("letter").is_none());
+    assert_eq!(w.outbox().count(), 0);
+}
+#[test]
+fn bad_update_is_atomic() {
+    let mut w = world();
+    let original = w.derived();
+    for o in [
+        change(1, 99).set("b.active", Int(0)),
+        change(2, 75).set("bogus", Int(1)),
+        change(1, 60).set("a.arrival", Confirmed(Box::new(Instant(t(1))))),
+    ] {
+        assert!(w.observe(o).is_err());
+        assert_eq!(w.derived(), original);
+        assert_eq!(w.revision(), 0);
+    }
+}
+#[test]
+fn stale_and_refreshed_approvals_are_distinct() {
+    let mut w = world();
+    ready(&mut w);
+    let pending = plan(&w, "k");
+    w.observe(change(1, 23)).unwrap();
+    assert_eq!(w.commit(&pending).unwrap_err().code, "R021");
+    assert_eq!(w.outbox().count(), 0);
+    assert!(w.build(&w.check("build letter").unwrap()).is_err());
+    ready(&mut w);
+    assert_eq!(w.commit(&pending).unwrap_err().code, "R022");
+    let new = plan(&w, "k");
+    let first = w.commit(&new).unwrap();
+    assert_eq!(first.delivery.body, "Customer / Charge 46");
+    assert!(!first.replayed);
+    assert!(w.commit(&new).unwrap().replayed);
+    assert_eq!(w.commit(&plan(&w, "other")).unwrap_err().code, "R024");
+    ready(&mut w);
+    assert_eq!(w.commit(&plan(&w, "k")).unwrap_err().code, "R025");
+    assert_eq!(w.outbox().count(), 1);
+}
+#[test]
+fn expiry_revocation_world_binding_and_transition_order() {
+    let mut w = world();
+    assert!(
+        w.prepare(&w.check("commit send_letter").unwrap(), "1")
+            .is_err()
+    );
+    assert!(w.approve("letter", 0, "review", t(1)).is_err());
+    ready(&mut w);
+    let pending = plan(&w, "1");
+    assert!(world().commit(&pending).is_err());
+    w.set_access(ReadOnly);
+    assert_eq!(w.commit(&pending).unwrap_err().code, "R019");
+    assert_eq!(w.check("commit send_letter").unwrap_err().code, "E020");
+    w.set_access(MockMail);
+    w.advance(t(90)).unwrap();
+    assert_eq!(w.commit(&pending).unwrap_err().code, "R020");
+    assert_eq!(w.revision(), 4);
+}
+#[test]
+fn irrelevant_change_does_not_block_the_send() {
+    let mut w = world();
+    ready(&mut w);
+    let pending = plan(&w, "1");
+    w.observe(Observation::new("feed", t(1), t(1)).set("b.cost", Int(123)))
+        .unwrap();
+    assert!(!w.commit(&pending).unwrap().replayed);
+}
+#[cfg(feature = "sqlite")]
+#[test]
+fn sqlite_recovery_conflicts_replay_and_exactly_one_mock_record() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("company.sqlite");
+    let mut first =
+        World::create(&path, compile(MODEL, ReadOnly).unwrap(), t(0), MockMail).unwrap();
+    ready(&mut first);
+    let mut second = World::open(&path, MockMail).unwrap();
+    first.observe(change(1, 27)).unwrap();
+    let old = plan(&second, "1");
+    assert_eq!(second.commit(&old).unwrap_err().code, "R031");
+    assert_eq!(second.outbox().count(), 0);
+    let mut third = World::open(&path, MockMail).unwrap();
+    assert!(third.stale("letter").is_some());
+    ready(&mut third);
+    third.commit(&plan(&third, "1")).unwrap();
+    let result = third.read("explain letter").unwrap();
+    let journal = third.events().to_vec();
+    drop(third);
+    let mut recovered = World::open(&path, MockMail).unwrap();
+    assert_eq!(recovered.read("explain letter").unwrap(), result);
+    assert!(recovered.commit(&plan(&recovered, "1")).unwrap().replayed);
+    assert_eq!(recovered.events(), journal);
+    assert_eq!(recovered.outbox().count(), 1);
+}
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(96))]
+    #[test]
+    fn incremental_agrees_with_full_recompute(sequence in prop::collection::vec((0u8..5,0i64..100),1..60)){
+        let mut w=world();
+        for (index,(kind,n)) in sequence.into_iter().enumerate(){
+            let minute=index as i64+1;
+            let o=Observation::new("feed",t(minute),t(minute));
+            let o=match kind{
+                0=>o.set("a.cost",Int(n)),
+                1=>o.set("b.cost",Int(n)),
+                2=>o.set("a.active",Bool(n%2==0)),
+                3=>o.set("b.active",Bool(n%2==0)),
+                _=>o.retract("a.cost")
+            };
+            w.observe(o).unwrap();
+            prop_assert_eq!(w.derived(),w.recompute_all().unwrap());
+        }
+    }
+}
