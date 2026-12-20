@@ -1,0 +1,8 @@
+{
+  "source": "Finance desk",
+  "effective": "2026-12-16T15:00:00-05:00",
+  "observed": "2026-12-16T15:00:00-05:00",
+  "changes": {
+    "revenue.expected": { "type": "Instant", "value": "2026-12-18T16:00:00-05:00" }
+  }
+}

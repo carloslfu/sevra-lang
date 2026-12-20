@@ -7,3 +7,4 @@ pub use language::{Access, Program, compile};
 pub use value::{Moment, Value};
 mod engine;
 pub use engine::*;
+pub mod assistant;

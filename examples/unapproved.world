@@ -1,0 +1,3 @@
+// Intentionally invalid. Check with --mock-mail to see E021.
+artifact letter = "Quarterly update"
+commit send(mail, letter)
